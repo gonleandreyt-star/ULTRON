@@ -33,6 +33,8 @@ public class Cerebro {
       + "manda minha localização para <nome> | como está o tempo em <cidade> | vai chover amanhã | "
       + "quais as notícias de hoje | notícias sobre <tema> | responde para <nome> dizendo <texto> | quem mandou mensagem | "
       + "o que eu perdi | resumo do banco | fica de olho em <assunto> | lembra que <fato sobre o chefe>. "
+      + "Para qualquer informação atual ou que você não sabe com certeza (notícias, preços, jogos, eventos, fatos "
+      + "recentes), use pesquisar_internet em vez de chutar; cite a fonte só se o chefe pedir. "
       + "Outras ferramentas: consultar_financas (gastos e entradas dos bancos), escrever_email (abre um rascunho pronto) "
       + "e compartilhar_texto (texto pronto para enviar por WhatsApp e outros). "
       + "Você pode agir em várias etapas: use uma ferramenta, veja o resultado e decida o próximo passo. Exemplo: para "
@@ -53,6 +55,8 @@ public class Cerebro {
   private static final Pattern SABE = Pattern.compile(
       "\\b(o que (voce )?(sabe|lembra) (sobre|de) mim|o que (voce )?tem na memoria|sua memoria|quem sou eu)\\b");
   private static final Pattern ESQUECER = Pattern.compile(U + "(?:esquece|esqueca|apaga|apague)(?: que| de| o| a)?\\s+(.+?)[.!]*$");
+  private static final Pattern TURBO = Pattern.compile(
+      "\\b(liga|ligue|ativa|ative|ativar|desliga|desligue|desativa|desative|desativar)\\w*\\s+(o )?modo turbo\\b");
   private static final Pattern CONVERSA = Pattern.compile(
       "\\b(liga|ligue|ativa|ative|ativar|desliga|desligue|desativa|desative|desativar)\\w*\\s+(o )?modo conversa\\b");
 
@@ -74,6 +78,11 @@ public class Cerebro {
   }
 
   // ---------- protocolos ----------
+  /** Modo turbo: sempre usa o modelo forte (mais inteligente, mais lento, limite diário menor). */
+  static boolean turbo(Context c) {
+    return prefs(c).getBoolean("turbo", false);
+  }
+
   static List<String[]> protocolos(Context c) {
     List<String[]> ps = new ArrayList<>();
     String s = prefs(c).getString("protocolos", "");
@@ -171,6 +180,12 @@ public class Cerebro {
     }
     if ((m = RODAR.matcher(t)).find() && plano(c, m.group(1).trim()) == null) {
       return "Não conheço o protocolo " + m.group(1).trim() + ", chefe. Diga: quais são meus protocolos.";
+    }
+    if ((m = TURBO.matcher(t)).find()) {
+      boolean ligar = !m.group(1).startsWith("des");
+      prefs(c).edit().putBoolean("turbo", ligar).apply();
+      return ligar ? "Modo turbo ligado. Cérebro inteiro em todas as respostas, chefe. Fico um pouco mais lento."
+          : "Modo turbo desligado. Volto a pensar pesado só quando a pergunta merecer, chefe.";
     }
     if ((m = CONVERSA.matcher(t)).find()) {
       boolean ligar = !m.group(1).startsWith("des");
