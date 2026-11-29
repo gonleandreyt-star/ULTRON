@@ -80,8 +80,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       ui.postDelayed(() -> perguntarResposta(getIntent()), 600);
     } else if (chave().isEmpty()) {
       pedirChave();
+    } else if (chamadoDeVoz(getIntent())) {
+      ui.postDelayed(this::ouvir, 500);
     } else {
-      ui.postDelayed(this::ouvir, 700);
+      inicializar();
     }
   }
 
@@ -119,6 +121,22 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   private void setStatus(String t) {
     tela.status(t);
+  }
+
+  // Sequência de inicialização ao abrir pelo ícone
+  private void inicializar() {
+    String[] etapas = {"Iniciando sistemas…", "Carregando memória…", "Conectando redes neurais…", "Calibrando ironia…",
+        "ULTRON online"};
+    tela.reator.estado(Reator.PENSANDO);
+    for (int i = 0; i < etapas.length; i++) {
+      final String e = etapas[i];
+      ui.postDelayed(() -> setStatus(e), i * 450L);
+    }
+    ui.postDelayed(() -> {
+      tela.reator.estado(Reator.PARADO);
+      setStatus(PRONTO);
+      ouvir();
+    }, etapas.length * 450L + 300);
   }
 
   private void saudar() {
@@ -271,6 +289,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     pararFala();
     balao(texto, true, false);
+    // 0) protocolo seu: o cérebro executa as ações descritas
+    String plano = Cerebro.protocolo(this, texto);
+    if (plano != null) {
+      pensar(plano);
+      return;
+    }
     // 1) comandos exatos: rápidos e sem gastar o Gemini
     if (Localizacao.reconhece(this, texto) && Localizacao.semPermissao(this)) {
       responder("Preciso da permissão de localização, chefe. Autorize e peça de novo.");
@@ -284,21 +308,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       }
     }
     // 2) o resto vai para o cérebro, que pode decidir executar comandos
-    boolean livre = !Localizacao.reconhece(this, texto) && !Informacoes.reconhece(texto);
-    if (livre) {
-      try {
-        historico.put(new JSONObject().put("role", "user").put("content", texto));
-      } catch (JSONException ignorado) {
-        return;
-      }
+    if (!Localizacao.reconhece(this, texto) && !Informacoes.reconhece(texto)) {
+      pensar(texto);
+      return;
     }
     ocupado = true;
-    setStatus(livre ? "Pensando…" : "Buscando…");
+    setStatus("Buscando…");
     tela.reator.estado(Reator.PENSANDO);
-    final String k = chave();
-    final JSONArray mensagens = recorte();
     new Thread(() -> {
-      if (!livre) {
+      {
         String r = executarComando(texto);
         ui.post(() -> {
           ocupado = false;
@@ -306,8 +324,23 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
           responder(r == null ? "Não consegui, chefe." : r);
           tela.atualizarClima(true);
         });
-        return;
       }
+    }).start();
+  }
+
+  // Manda um pedido para o cérebro (Gemini com ferramentas)
+  private void pensar(String pedido) {
+    try {
+      historico.put(new JSONObject().put("role", "user").put("content", pedido));
+    } catch (JSONException ignorado) {
+      return;
+    }
+    ocupado = true;
+    setStatus("Pensando…");
+    tela.reator.estado(Reator.PENSANDO);
+    final String k = chave();
+    final JSONArray mensagens = recorte();
+    new Thread(() -> {
       String resposta = null;
       String erro = null;
       try {
