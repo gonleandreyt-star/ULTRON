@@ -21,8 +21,23 @@ import java.util.Locale;
 // O motor do cérebro: conversa com o Gemini e usa as ferramentas do celular em várias etapas
 // (pensa → age → vê o resultado → decide o próximo passo).
 public class Agente {
-  private static final String MODELO = "gemini-3.1-flash-lite";
-  private static final int MAX_TOKENS = 2048;
+  private static final String RAPIDO = "gemini-3.1-flash-lite"; // dia a dia: rápido e leve
+  private static final String FORTE = "gemini-3.8-flash";       // perguntas difíceis: pensa mais
+  private static final String BUSCA = "gemini-2.5-flash";       // pesquisa no Google (grátis neste modelo)
+  private static final java.util.regex.Pattern DIFICIL = java.util.regex.Pattern.compile(
+      "\\b(explica|explique|por que|porque|como funciona|compara|diferenca|calcula|resolve|planeja|planejar|plano|"
+      + "estrategia|analisa|analise|resume|resumo|escreve|escreva|redige|traduz|ensina|me ajuda a|conselho|devo|"
+      + "vale a pena|qual (e )?(o |a )?melhor|pesquisa|pesquise)\\b");
+
+  /** Erro do Gemini com o código HTTP, para decidir se dá para tentar outro modelo. */
+  static class Falha extends Exception {
+    final int codigo;
+
+    Falha(int codigo, String msg) {
+      super(msg);
+      this.codigo = codigo;
+    }
+  }
   private static final int MAX_ETAPAS = 4;
 
   static String perguntar(Context c, String chave, JSONArray mensagens, Cerebro.Executor exec) throws Exception {
@@ -34,8 +49,17 @@ public class Agente {
           .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content")))));
     }
     List<String> feitos = new ArrayList<>();
+    String modelo = escolher(c, mensagens);
     for (int etapa = 0; etapa <= MAX_ETAPAS; etapa++) {
-      JSONObject conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS);
+      JSONObject conteudo;
+      try {
+        conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS, modelo);
+      } catch (Falha f) {
+        // o modelo forte tem limite menor: se ele recusar logo no começo, o rápido assume
+        if (etapa > 0 || modelo.equals(RAPIDO) || f.codigo == 401 || f.codigo == 403) throw new Exception(f.getMessage());
+        modelo = RAPIDO;
+        conteudo = chamar(c, chave, contents, exec != null, false, modelo);
+      }
       if (conteudo == null) break;
       JSONArray partes = conteudo.optJSONArray("parts");
       JSONArray respostas = new JSONArray();
@@ -44,7 +68,7 @@ public class Agente {
         if (chamada == null) continue;
         String nome = chamada.optString("name");
         JSONObject args = chamada.optJSONObject("args");
-        String resultado = ferramenta(c, nome, args == null ? new JSONObject() : args, exec, feitos);
+        String resultado = ferramenta(c, chave, nome, args == null ? new JSONObject() : args, exec, feitos);
         respostas.put(new JSONObject().put("functionResponse", new JSONObject().put("name", nome)
             .put("response", new JSONObject().put("resultado", resultado))));
       }
@@ -58,8 +82,20 @@ public class Agente {
     return String.join(" ", feitos);
   }
 
+  /** Pedido longo ou que exige raciocínio vai para o modelo forte; o resto, para o rápido. */
+  private static String escolher(Context c, JSONArray mensagens) {
+    if (Cerebro.turbo(c)) return FORTE;
+    String ultima = "";
+    for (int i = mensagens.length() - 1; i >= 0 && ultima.isEmpty(); i--) {
+      JSONObject m = mensagens.optJSONObject(i);
+      if (m != null && !"assistant".equals(m.optString("role"))) ultima = m.optString("content");
+    }
+    String t = Abridor.normalizar(ultima);
+    return t.length() > 140 || DIFICIL.matcher(t).find() ? FORTE : RAPIDO;
+  }
+
   // ---------- as ferramentas ----------
-  private static String ferramenta(Context c, String nome, JSONObject a, Cerebro.Executor exec, List<String> feitos) {
+  private static String ferramenta(Context c, String chave, String nome, JSONObject a, Cerebro.Executor exec, List<String> feitos) {
     try {
       switch (nome) {
         case "executar_comandos": {
@@ -74,6 +110,8 @@ public class Agente {
           }
           return linhas.isEmpty() ? "nenhum comando recebido" : String.join(" | ", linhas);
         }
+        case "pesquisar_internet":
+          return pesquisar(chave, a.optString("pergunta", ""));
         case "consultar_financas":
           return Financas.consultar(c, a.optString("periodo", "mes"), a.optString("tipo", "tudo"));
         case "escrever_email": {
@@ -123,6 +161,9 @@ public class Agente {
     f.put(funcao("executar_comandos", "Executa ações e consultas no celular do chefe, nos formatos de frase permitidos.",
         new JSONObject().put("comandos", new JSONObject().put("type", "ARRAY")
             .put("items", new JSONObject().put("type", "STRING")).put("description", "Uma frase por ação.")), "comandos"));
+    f.put(funcao("pesquisar_internet", "Pesquisa no Google informações atuais ou que você não sabe com certeza: notícias, "
+        + "preços, cotações, resultados de jogos, eventos, horários, lançamentos, fatos recentes.",
+        new JSONObject().put("pergunta", campo("STRING", "o que pesquisar, como uma pergunta completa")), "pergunta"));
     f.put(funcao("consultar_financas", "Soma gastos e entradas registrados das notificações dos bancos.",
         new JSONObject().put("periodo", campo("STRING", "hoje, ontem, semana, mes, 30dias ou tudo"))
             .put("tipo", campo("STRING", "gastos, entradas ou tudo")), "periodo"));
@@ -136,24 +177,66 @@ public class Agente {
   }
 
   // ---------- conversa com o Gemini ----------
-  private static JSONObject chamar(Context c, String chave, JSONArray contents, boolean comFerramentas, boolean soResponder)
-      throws Exception {
+  private static JSONObject chamar(Context c, String chave, JSONArray contents, boolean comFerramentas,
+      boolean soResponder, String modelo) throws Exception {
     JSONObject corpo = new JSONObject();
     corpo.put("system_instruction", new JSONObject().put("parts",
         new JSONArray().put(new JSONObject().put("text", Cerebro.sistema(c, comFerramentas)))));
     corpo.put("contents", contents);
-    corpo.put("generationConfig", new JSONObject().put("maxOutputTokens", MAX_TOKENS));
+    corpo.put("generationConfig", new JSONObject().put("maxOutputTokens", modelo.equals(FORTE) ? 8192 : 2048));
     if (comFerramentas) {
       corpo.put("tools", ferramentas());
       if (soResponder) corpo.put("toolConfig", new JSONObject().put("functionCallingConfig",
           new JSONObject().put("mode", "NONE")));
     }
+    JSONArray candidatos = enviar(modelo, chave, corpo).optJSONArray("candidates");
+    if (candidatos == null || candidatos.length() == 0) return null;
+    return candidatos.getJSONObject(0).optJSONObject("content");
+  }
+
+  /** O pesquisador: uma consulta separada, com a Pesquisa Google ligada. Devolve a resposta e as fontes. */
+  static String pesquisar(String chave, String pergunta) {
+    if (pergunta.trim().isEmpty()) return "nada para pesquisar";
+    try {
+      String hoje = new java.text.SimpleDateFormat("d 'de' MMMM 'de' yyyy", new Locale("pt", "BR"))
+          .format(new java.util.Date());
+      JSONObject corpo = new JSONObject()
+          .put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text",
+              "Pesquise no Google e responda em português do Brasil, curto e direto, com números, datas e nomes exatos. "
+                  + "Se as fontes discordarem, diga. Hoje é " + hoje + "."))))
+          .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
+              .put("parts", new JSONArray().put(new JSONObject().put("text", pergunta)))))
+          .put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())))
+          .put("generationConfig", new JSONObject().put("maxOutputTokens", 1500));
+      JSONArray cands = enviar(BUSCA, chave, corpo).optJSONArray("candidates");
+      if (cands == null || cands.length() == 0) return "a pesquisa não trouxe resultado";
+      JSONObject cand = cands.getJSONObject(0);
+      JSONObject cont = cand.optJSONObject("content");
+      String resposta = texto(cont == null ? null : cont.optJSONArray("parts"));
+      List<String> fontes = new ArrayList<>();
+      JSONObject meta = cand.optJSONObject("groundingMetadata");
+      JSONArray pedacos = meta == null ? null : meta.optJSONArray("groundingChunks");
+      for (int i = 0; pedacos != null && i < pedacos.length() && fontes.size() < 3; i++) {
+        JSONObject web = pedacos.getJSONObject(i).optJSONObject("web");
+        String titulo = web == null ? "" : web.optString("title");
+        if (!titulo.isEmpty() && !fontes.contains(titulo)) fontes.add(titulo);
+      }
+      if (resposta.isEmpty()) return "a pesquisa não trouxe resultado";
+      return resposta + (fontes.isEmpty() ? "" : "\n(Fontes: " + String.join(", ", fontes) + ")");
+    } catch (Falha f) {
+      return f.codigo == 429 ? "limite grátis de pesquisas atingido por agora" : "a pesquisa falhou: " + f.getMessage();
+    } catch (Exception e) {
+      return "a pesquisa falhou: sem conexão";
+    }
+  }
+
+  private static JSONObject enviar(String modelo, String chave, JSONObject corpo) throws Exception {
     HttpURLConnection h = (HttpURLConnection) new URL(
-        "https://generativelanguage.googleapis.com/v1beta/models/" + MODELO + ":generateContent").openConnection();
+        "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent").openConnection();
     h.setRequestMethod("POST");
     h.setDoOutput(true);
     h.setConnectTimeout(15000);
-    h.setReadTimeout(60000);
+    h.setReadTimeout(90000);
     h.setRequestProperty("x-goog-api-key", chave);
     h.setRequestProperty("content-type", "application/json");
     try (OutputStream os = h.getOutputStream()) {
@@ -162,10 +245,8 @@ public class Agente {
     int codigo = h.getResponseCode();
     String txt = ler(codigo < 300 ? h.getInputStream() : h.getErrorStream());
     h.disconnect();
-    if (codigo >= 300) throw new Exception(explicar(codigo, txt));
-    JSONArray candidatos = new JSONObject(txt).optJSONArray("candidates");
-    if (candidatos == null || candidatos.length() == 0) return null;
-    return candidatos.getJSONObject(0).optJSONObject("content");
+    if (codigo >= 300) throw new Falha(codigo, explicar(codigo, txt));
+    return new JSONObject(txt);
   }
 
   private static String texto(JSONArray partes) throws Exception {
