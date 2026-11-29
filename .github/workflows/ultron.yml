@@ -67,8 +67,19 @@ jobs:
                   applicationId 'com.ultron.app'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+                  versionName(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+              }
+              signingConfigs {
+                  fixa {
+                      storeFile file('ultron.jks')
+                      storePassword 'ultron2026'
+                      keyAlias 'ultron'
+                      keyPassword 'ultron2026'
+                  }
+              }
+              buildTypes {
+                  debug { if (file('ultron.jks').exists()) signingConfig signingConfigs.fixa }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -95,6 +106,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
               <queries>
                   <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
                   <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
@@ -383,15 +395,13 @@ jobs:
           mv vosk-model-small-pt-0.3 app/src/main/assets/modelo-pt
 
       - name: Montar o APK
+        env:
+          CHAVE: ${{ secrets.ULTRON_KEYSTORE }}
         run: |
+          if [ -n "$CHAVE" ]; then echo "$CHAVE" | base64 -d > app/ultron.jks; echo "Assinatura fixa OK"
+          else echo "::warning::Falta o segredo ULTRON_KEYSTORE: o APK vai sair com assinatura temporaria"; fi
           gradle assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ULTRON.apk
-
-      - name: Guardar o APK nos arquivos da execução
-        uses: actions/upload-artifact@v4
-        with:
-          name: ULTRON-apk
-          path: ULTRON.apk
 
       - name: Publicar o APK em Releases
         uses: softprops/action-gh-release@v2
