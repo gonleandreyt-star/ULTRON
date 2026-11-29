@@ -99,6 +99,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     super.onResume();
     if (tela != null) tela.atualizarClima(false);
     Escuta.garantir(this);
+    // procura versão nova sozinho (no máximo a cada 6 horas), só mostrando, sem falar
+    ui.postDelayed(() -> Atualizador.verificar(this, false, t -> balao(t, false, false)), 5000);
   }
 
   @Override
@@ -363,7 +365,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   // Comandos que rodam na tela (sem internet). Devolve a resposta ou null.
   private String comandoLocal(String texto) {
-    String r = Cerebro.comando(this, texto);
+    String r = Atualizador.comando(this, texto, this::responder);
+    if (r != null) return r;
+    r = Cerebro.comando(this, texto);
     if (r != null) return r;
     r = Escuta.comando(this, texto);
     if (r != null && r.startsWith("Modo escuta ativado") && !Settings.canDrawOverlays(this)) {
