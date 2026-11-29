@@ -1,0 +1,396 @@
+name: Gerar APK do ULTRON
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trazer o código do JARVIS como base
+        uses: actions/checkout@v4
+        with:
+          repository: gonleandreyt-star/Jarvis-3.0
+          path: base
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Criar o projeto do app
+        run: |
+          mkdir -p app/src/main/java/com/ultron/app
+          mkdir -p app/src/main/res/mipmap-anydpi-v26 app/src/main/res/drawable app/src/main/res/values app/src/main/res/xml
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Ultron"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.ultron.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.ultron.app'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+              dependencies {
+                  implementation 'net.java.dev.jna:jna:5.13.0@aar'
+                  implementation 'com.alphacephei:vosk-android:0.3.47@aar'
+              }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+              <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <queries>
+                  <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
+                  <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application
+                  android:label="ULTRON"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.ASSIST" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VOICE_COMMAND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.speech.action.VOICE_SEARCH_HANDS_FREE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".AssistService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_VOICE_INTERACTION">
+                      <meta-data android:name="android.voice_interaction" android:resource="@xml/assist_service" />
+                      <intent-filter>
+                          <action android:name="android.service.voice.VoiceInteractionService" />
+                      </intent-filter>
+                  </service>
+                  <service
+                      android:name=".AssistSessionService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_VOICE_INTERACTION" />
+                  <service
+                      android:name=".AvisoService"
+                      android:exported="true"
+                      android:label="ULTRON - avisos de mensagens"
+                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.service.notification.NotificationListenerService" />
+                      </intent-filter>
+                  </service>
+                  <service
+                      android:name=".Escuta"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+                  <service
+                      android:name=".AssistRecognitionService"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.speech.RecognitionService" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="fundo">#0F0303</color>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_reator.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#00000000" android:strokeColor="#FF3B30" android:strokeWidth="5"
+                  android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+              <path android:fillColor="#00000000" android:strokeColor="#B3261E" android:strokeWidth="2"
+                  android:pathData="M40,54 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+              <path android:fillColor="#FFE5E2"
+                  android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/fundo" />
+              <foreground android:drawable="@drawable/ic_reator" />
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/res/xml/assist_service.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:sessionService="com.ultron.app.AssistSessionService"
+              android:recognitionService="com.ultron.app.AssistRecognitionService"
+              android:supportsAssist="true"
+              android:supportsLaunchVoiceAssistFromKeyguard="true" />
+          EOF
+
+          cat > app/src/main/java/com/ultron/app/AssistService.java <<'EOF'
+          package com.ultron.app;
+
+          import android.service.voice.VoiceInteractionService;
+
+          // Faz o JARVIS aparecer em "App assistente digital"
+          public class AssistService extends VoiceInteractionService {
+          }
+          EOF
+
+          cat > app/src/main/java/com/ultron/app/AssistSessionService.java <<'EOF'
+          package com.ultron.app;
+
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.service.voice.VoiceInteractionSession;
+          import android.service.voice.VoiceInteractionSessionService;
+
+          // Quando você segura o botão de ligar, abre o JARVIS já ouvindo
+          public class AssistSessionService extends VoiceInteractionSessionService {
+              @Override
+              public VoiceInteractionSession onNewSession(Bundle args) {
+                  return new VoiceInteractionSession(this) {
+                      @Override
+                      public void onShow(Bundle a, int flags) {
+                          super.onShow(a, flags);
+                          Intent i = new Intent(getContext(), MainActivity.class);
+                          i.setAction(Intent.ACTION_ASSIST);
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                          startAssistantActivity(i);
+                          hide();
+                      }
+                  };
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/ultron/app/AssistRecognitionService.java <<'EOF'
+          package com.ultron.app;
+
+          import android.content.Intent;
+          import android.speech.RecognitionService;
+
+          // Exigido pelo Android para assistentes; o JARVIS usa o reconhecimento do Google
+          public class AssistRecognitionService extends RecognitionService {
+              @Override
+              protected void onStartListening(Intent intent, Callback listener) { }
+
+              @Override
+              protected void onCancel(Callback listener) { }
+
+              @Override
+              protected void onStopListening(Callback listener) { }
+          }
+          EOF
+
+          cat > app/src/main/java/com/ultron/app/Abridor.java <<'EOF'
+          package com.ultron.app;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ResolveInfo;
+
+          import java.text.Normalizer;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
+
+          // Entende pedidos como "abre o WhatsApp" e abre o app no celular
+          public class Abridor {
+              private static final Pattern PEDIDO = Pattern.compile(
+                  "^(?:(?:jarvis|ultron)[,\\s]+)?(?:por favor[,\\s]+)?"
+                  + "(?:abre|abra|abrir|abri|inicia|inicie|iniciar|executa|execute|entra no|entra na|entre no|entre na)\\s+"
+                  + "(?:o |a |os |as )?(?:app |aplicativo )?(?:do |da )?(.+?)"
+                  + "(?:\\s+pra mim|\\s+por favor)?[.!?]*$");
+
+              static String normalizar(String s) {
+                  String semAcento = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+                  return semAcento.toLowerCase(Locale.ROOT).trim();
+              }
+
+              /** Devolve a resposta falada se era um pedido para abrir app; senão, null. */
+              static String tentar(Context c, String fala) {
+                  String comando = Comandos.tentar(c, fala);
+                  if (comando != null) return comando;
+                  String alarme = Despertador.tentar(c, fala);
+                  if (alarme != null) return alarme;
+                  Matcher m = PEDIDO.matcher(normalizar(fala));
+                  if (!m.find()) return null;
+                  String nome = m.group(1).trim();
+                  if (nome.isEmpty()) return null;
+                  String alvo = nome.replace(" ", "");
+
+                  PackageManager pm = c.getPackageManager();
+                  Intent inicio = new Intent(Intent.ACTION_MAIN);
+                  inicio.addCategory(Intent.CATEGORY_LAUNCHER);
+                  List<ResolveInfo> apps = pm.queryIntentActivities(inicio, 0);
+
+                  ResolveInfo melhor = null;
+                  String nomeMelhor = "";
+                  int nota = 0;
+                  for (ResolveInfo r : apps) {
+                      String rotulo = r.loadLabel(pm).toString();
+                      String chave = normalizar(rotulo).replace(" ", "");
+                      int n = 0;
+                      if (chave.equals(alvo)) n = 3;
+                      else if (chave.startsWith(alvo)) n = 2;
+                      else if (chave.contains(alvo) || (chave.length() >= 4 && alvo.contains(chave))) n = 1;
+                      if (n > nota) {
+                          nota = n;
+                          melhor = r;
+                          nomeMelhor = rotulo;
+                      }
+                  }
+                  if (melhor == null) return "Não encontrei nenhum app chamado " + nome + ", senhor.";
+
+                  Intent abrir = pm.getLaunchIntentForPackage(melhor.activityInfo.packageName);
+                  if (abrir == null) return "Não consegui abrir " + nomeMelhor + ", senhor.";
+                  abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  c.startActivity(abrir);
+                  return "Abrindo " + nomeMelhor + ", senhor.";
+              }
+          }
+          EOF
+
+
+      - name: Transformar o JARVIS em ULTRON
+        run: |
+          destino=app/src/main/java/com/ultron/app
+          mkdir -p "$destino"
+          for f in base/app/src/main/java/com/jarvis/pessoal/*.java; do
+            n=$(basename "$f")
+            [ -f "$destino/$n" ] || cp "$f" "$destino/$n"
+          done
+          python3 - <<'PY'
+          import glob, re
+          trocas = [
+              ("package com.jarvis.pessoal;", "package com.ultron.app;"),
+              ("com.jarvis.pessoal.", "com.ultron.app."),
+              ("jarvis[,", "(?:jarvis|ultron)[,"),
+              ("J.A.R.V.I.S.", "U.L.T.R.O.N."), ("JARVIS", "ULTRON"), ("Jarvis", "Ultron"),
+              ("senhor", "chefe"), ("Senhor", "Chefe"),
+              ("#4FD8FF", "#FF3B30"), ("#1D9FD6", "#B3261E"), ("#BFF1FF", "#FFD0CC"), ("#030912", "#0F0303"),
+              ("#0A1626", "#1A0808"), ("#1B3A57", "#4A1515"), ("#12324D", "#3A1010"), ("#0E2A44", "#3A0E0E"),
+              ("#0B2238", "#2A0808"), ("#6F93AA", "#B08080"), ("#E6F6FF", "#FFECEC"),
+              ("79, 216, 255", "255, 59, 48"), ("10, 22, 38", "38, 10, 10"), ("29, 159, 214", "179, 38, 30"),
+          ]
+          for arq in glob.glob("app/src/main/java/com/ultron/app/*.java"):
+              s = open(arq, encoding="utf-8").read()
+              for a, b in trocas:
+                  s = s.replace(a, b)
+              if arq.endswith("Escuta.java"):
+                  s = re.sub(r'private static final String GRAMATICA =.*?;',
+                             'private static final String GRAMATICA = "[\\"ultron\\", \\"ultra\\", \\"ultras\\", \\"ultrom\\", \\"oi ultra\\", \\"[unk]\\"]";',
+                             s, flags=re.S)
+                  s = re.sub(r'private static final String\[\] PALAVRAS = \{.*?\};',
+                             'private static final String[] PALAVRAS = {"ultron", "ultra", "ultras", "ultrom"};',
+                             s, flags=re.S)
+              open(arq, "w", encoding="utf-8").write(s)
+          print("ULTRON pronto:", sorted(glob.glob("app/src/main/java/com/ultron/app/*.java")))
+          PY
+
+      - name: Baixar o modelo de voz em português (Vosk)
+        run: |
+          curl -L --fail -o modelo.zip https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
+          unzip -q modelo.zip
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/modelo-pt
+          mv vosk-model-small-pt-0.3 app/src/main/assets/modelo-pt
+
+      - name: Montar o APK
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ULTRON.apk
+
+      - name: Guardar o APK nos arquivos da execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: ULTRON-apk
+          path: ULTRON.apk
+
+      - name: Publicar o APK em Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ultron-v${{ github.run_number }}
+          name: ULTRON versão ${{ github.run_number }}
+          files: ULTRON.apk
+          make_latest: true
