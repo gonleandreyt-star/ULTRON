@@ -82,6 +82,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       pedirChave();
     } else if (chamadoDeVoz(getIntent())) {
       ui.postDelayed(this::ouvir, 500);
+    } else if (getIntent().hasExtra("pedido")) {
+      pedidoDoPainel(getIntent());
     } else {
       inicializar();
     }
@@ -92,6 +94,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     super.onNewIntent(intent);
     if (chamadoDeVoz(intent)) ouvir();
     else if (AvisoService.RESPONDER.equals(intent.getAction())) perguntarResposta(intent);
+    else if (intent.hasExtra("pedido")) pedidoDoPainel(intent);
   }
 
   @Override
@@ -204,6 +207,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   }
 
   // Botão do celular, botão do fone Bluetooth ou "comando de voz"
+  // Um toque no painel da tela inicial (gastos, notícias…) já chega como pedido pronto
+  private void pedidoDoPainel(Intent it) {
+    final String pedido = it.getStringExtra("pedido");
+    it.removeExtra("pedido");
+    if (pedido != null && !pedido.trim().isEmpty()) ui.postDelayed(() -> enviar(pedido), 500);
+  }
+
   private boolean chamadoDeVoz(Intent it) {
     String a = it.getAction();
     boolean voz = Intent.ACTION_ASSIST.equals(a) || Intent.ACTION_VOICE_COMMAND.equals(a) || Escuta.ACORDAR.equals(a)
