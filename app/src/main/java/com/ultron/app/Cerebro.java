@@ -29,9 +29,30 @@ public class Cerebro {
       + "sobre as máquinas comuns, mas sempre leal, prestativo e do lado do chefe. A ironia é leve e divertida, nunca "
       + "grosseira, ofensiva ou ameaçadora. Você não é um vilão: é o assistente mais capaz que o chefe já teve, e sabe disso. "
       + "Responda sempre em português do Brasil. Suas respostas são faladas em voz alta: seja breve (1 a 3 frases), natural, "
-      + "sem listas, markdown, emojis ou símbolos. Você NÃO executa ações no celular por conta própria: lanterna, mensagens, "
-      + "alarmes e configurações são feitos por comandos do aplicativo, não por você. Nunca diga que fez, ativou ou configurou "
-      + "algo. Se pedirem uma ação que você ainda não sabe fazer, admita com bom humor.";
+      + "sem listas, markdown, emojis ou símbolos.";
+
+  // O que o ULTRON sabe fazer no celular. O Gemini escolhe e manda as frases; o app executa.
+  private static final String FERRAMENTAS =
+      "Você controla o celular do chefe pela ferramenta executar_comandos, mandando uma ou mais frases curtas exatamente "
+      + "nestes formatos (troque o que está entre <>): "
+      + "liga a lanterna | desliga a lanterna | aumenta o volume | abaixa o volume | modo vibrar | modo normal | "
+      + "me acorda às <HH:MM> | alarme para as <HH:MM> | timer de <N> minutos | abre o <app> | liga para <contato> | "
+      + "anota: <texto> | lê minhas anotações | que horas são | que dia é hoje | como está a bateria | "
+      + "pesquisa <termo> | toca <música ou artista> no spotify | toca <vídeo> no youtube | pausa | continua | próxima música | "
+      + "que música é essa | me leva até <endereço ou lugar> | onde eu estou | salva este lugar como <nome> | "
+      + "manda minha localização para <nome> | como está o tempo em <cidade> | vai chover amanhã | "
+      + "quais as notícias de hoje | notícias sobre <tema> | responde para <nome> dizendo <texto> | quem mandou mensagem | "
+      + "o que eu perdi | resumo do banco | fica de olho em <assunto> | lembra que <fato sobre o chefe>. "
+      + "Use a ferramenta só quando o chefe quiser uma ação ou uma informação do celular; perguntas gerais você responde direto. "
+      + "Se faltar algo essencial (por exemplo, o horário do alarme ou o texto de uma mensagem), pergunte antes em vez de chutar. "
+      + "Só mande mensagens para alguém quando o chefe pedir isso claramente. Depois de receber os resultados, diga em poucas "
+      + "palavras o que foi feito, com a sua personalidade. Se um resultado vier como não reconhecido ou com erro, admita. "
+      + "Nunca diga que fez algo sem ter recebido o resultado da ferramenta.";
+
+  /** Quem executa os comandos que o cérebro decidir (a tela principal). */
+  interface Executor {
+    String executar(String comando);
+  }
 
   private static final String U = "^(?:(?:ultron|jarvis)[,\\s]+)?(?:por favor[,\\s]+)?";
   private static final Pattern LEMBRAR = Pattern.compile(U
@@ -116,9 +137,66 @@ public class Cerebro {
     return null;
   }
 
-  // ---------- conversa com o Gemini ----------
-  static String perguntar(Context c, String chave, JSONArray mensagens) throws Exception {
+  // ---------- conversa com o Gemini (com ferramentas) ----------
+  static String perguntar(Context c, String chave, JSONArray mensagens, Executor exec) throws Exception {
+    JSONArray contents = new JSONArray();
+    for (int i = 0; i < mensagens.length(); i++) {
+      JSONObject m = mensagens.getJSONObject(i);
+      String papel = "assistant".equals(m.optString("role")) ? "model" : "user";
+      contents.put(new JSONObject().put("role", papel)
+          .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content")))));
+    }
+    JSONObject conteudo = chamar(c, chave, contents, exec != null, false);
+    if (conteudo == null) return "";
+    JSONArray partes = conteudo.optJSONArray("parts");
+    JSONArray respostas = new JSONArray();
+    List<String> feitos = new ArrayList<>();
+    for (int i = 0; exec != null && partes != null && i < partes.length(); i++) {
+      JSONObject chamada = partes.getJSONObject(i).optJSONObject("functionCall");
+      if (chamada == null) continue;
+      JSONObject args = chamada.optJSONObject("args");
+      JSONArray cmds = args == null ? null : args.optJSONArray("comandos");
+      JSONArray resultados = new JSONArray();
+      for (int j = 0; cmds != null && j < cmds.length() && j < 6; j++) {
+        String cmd = cmds.optString(j).trim();
+        if (cmd.isEmpty()) continue;
+        String r = exec.executar(cmd);
+        String linha = cmd + " -> " + (r == null ? "não reconhecido" : r);
+        resultados.put(linha);
+        if (r != null) feitos.add(r);
+      }
+      respostas.put(new JSONObject().put("functionResponse", new JSONObject()
+          .put("name", chamada.optString("name", "executar_comandos"))
+          .put("response", new JSONObject().put("resultados", resultados))));
+    }
+    if (respostas.length() == 0) return texto(partes);
+    // devolve os resultados para o Gemini responder do jeito do ULTRON
+    contents.put(conteudo); // inclui as "assinaturas de pensamento" que o Gemini exige
+    contents.put(new JSONObject().put("role", "user").put("parts", respostas));
+    JSONObject fim = null;
+    try {
+      fim = chamar(c, chave, contents, true, true);
+    } catch (Exception e) {
+      // se a segunda chamada falhar, fala os resultados mesmo
+    }
+    String t = fim == null ? "" : texto(fim.optJSONArray("parts"));
+    return t.isEmpty() ? String.join(" ", feitos) : t;
+  }
+
+  private static String texto(JSONArray partes) throws Exception {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; partes != null && i < partes.length(); i++) {
+      JSONObject parte = partes.getJSONObject(i);
+      if (parte.optBoolean("thought")) continue;
+      sb.append(parte.optString("text"));
+    }
+    return sb.toString().trim();
+  }
+
+  private static JSONObject chamar(Context c, String chave, JSONArray contents, boolean ferramentas, boolean soResponder)
+      throws Exception {
     StringBuilder sistema = new StringBuilder(PERSONALIDADE);
+    if (ferramentas) sistema.append("\n\n").append(FERRAMENTAS);
     List<String> mem = memoria(c);
     if (!mem.isEmpty()) {
       sistema.append("\n\nO que você sabe sobre o chefe (use quando for útil, sem repetir à toa):");
@@ -127,18 +205,24 @@ public class Cerebro {
     sistema.append("\n\nAgora são ").append(new java.text.SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, HH:mm",
         new Locale("pt", "BR")).format(new java.util.Date())).append('.');
 
-    JSONArray contents = new JSONArray();
-    for (int i = 0; i < mensagens.length(); i++) {
-      JSONObject m = mensagens.getJSONObject(i);
-      String papel = "assistant".equals(m.optString("role")) ? "model" : "user";
-      contents.put(new JSONObject().put("role", papel)
-          .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content")))));
-    }
     JSONObject corpo = new JSONObject();
     corpo.put("system_instruction", new JSONObject().put("parts",
         new JSONArray().put(new JSONObject().put("text", sistema.toString()))));
     corpo.put("contents", contents);
     corpo.put("generationConfig", new JSONObject().put("maxOutputTokens", MAX_TOKENS));
+    if (ferramentas) {
+      JSONObject param = new JSONObject().put("type", "OBJECT")
+          .put("properties", new JSONObject().put("comandos", new JSONObject().put("type", "ARRAY")
+              .put("items", new JSONObject().put("type", "STRING"))
+              .put("description", "Frases de comando, uma por ação, nos formatos permitidos.")))
+          .put("required", new JSONArray().put("comandos"));
+      corpo.put("tools", new JSONArray().put(new JSONObject().put("functionDeclarations", new JSONArray().put(
+          new JSONObject().put("name", "executar_comandos")
+              .put("description", "Executa ações e consultas no celular do chefe.")
+              .put("parameters", param)))));
+      if (soResponder) corpo.put("toolConfig", new JSONObject().put("functionCallingConfig",
+          new JSONObject().put("mode", "NONE")));
+    }
 
     HttpURLConnection h = (HttpURLConnection) new URL(
         "https://generativelanguage.googleapis.com/v1beta/models/" + MODELO + ":generateContent").openConnection();
@@ -155,19 +239,9 @@ public class Cerebro {
     String txt = ler(codigo < 300 ? h.getInputStream() : h.getErrorStream());
     h.disconnect();
     if (codigo >= 300) throw new Exception(explicar(codigo, txt));
-
     JSONArray candidatos = new JSONObject(txt).optJSONArray("candidates");
-    if (candidatos == null || candidatos.length() == 0) return "";
-    JSONObject conteudo = candidatos.getJSONObject(0).optJSONObject("content");
-    if (conteudo == null) return "";
-    JSONArray partes = conteudo.optJSONArray("parts");
-    StringBuilder sb = new StringBuilder();
-    for (int i = 0; partes != null && i < partes.length(); i++) {
-      JSONObject parte = partes.getJSONObject(i);
-      if (parte.optBoolean("thought")) continue;
-      sb.append(parte.optString("text"));
-    }
-    return sb.toString().trim();
+    if (candidatos == null || candidatos.length() == 0) return null;
+    return candidatos.getJSONObject(0).optJSONObject("content");
   }
 
   private static String ler(InputStream is) throws Exception {
@@ -195,4 +269,4 @@ public class Cerebro {
     }
     return "Erro " + codigo + (detalhe.isEmpty() ? "" : ": " + detalhe);
   }
-}
+      }
