@@ -63,12 +63,56 @@ public class Cerebro {
   private static final Pattern CONVERSA = Pattern.compile(
       "\\b(liga|ligue|ativa|ative|ativar|desliga|desligue|desativa|desative|desativar)\\w*\\s+(o )?modo conversa\\b");
 
+  // Protocolos: rotinas suas, por voz
+  private static final Pattern CRIAR = Pattern.compile(U + "(?:cria|crie|criar|grava|grave|salva|salve|novo)\\s+(?:o |um )?protocolo\\s+"
+      + "(.+?)(?:\\s*[:,]\\s*|\\s+que\\s+|\\s+com\\s+|\\s+para\\s+|\\s+pra\\s+)(.+?)[.!]*$");
+  private static final Pattern RODAR = Pattern.compile(U
+      + "(?:ativa|ativar|ative|executa|executar|execute|inicia|iniciar|inicie|roda|rodar|aciona|acionar)?\\s*(?:o )?protocolo\\s+(.+?)[.!]*$");
+  private static final Pattern APAGAR = Pattern.compile(U + "(?:apaga|apague|deleta|delete|remove|remova|exclui|exclua)\\s+(?:o )?protocolo\\s+(.+?)[.!]*$");
+  private static final Pattern LISTAR = Pattern.compile("\\b(quais (sao )?(os |meus )?protocolos|lista (os |meus )?protocolos|meus protocolos)\\b");
+  private static final Pattern IRONIA = Pattern.compile("\\bnivel de (ironia|sarcasmo)\\s+(?:para |pra |em |no )?(\\d{1,2}|maximo|minimo)\\b");
+
   private static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
   }
 
   static boolean modoConversa(Context c) {
     return prefs(c).getBoolean("conversa", true);
+  }
+
+  // ---------- protocolos ----------
+  static List<String[]> protocolos(Context c) {
+    List<String[]> ps = new ArrayList<>();
+    String s = prefs(c).getString("protocolos", "");
+    if (!s.isEmpty()) for (String linha : s.split("\n")) {
+      String[] p = linha.split("\t", 2);
+      if (p.length == 2) ps.add(p);
+    }
+    return ps;
+  }
+
+  private static void salvarProtocolos(Context c, List<String[]> ps) {
+    List<String> linhas = new ArrayList<>();
+    for (String[] p : ps) linhas.add(p[0] + "\t" + p[1].replace('\n', ' ').replace('\t', ' '));
+    prefs(c).edit().putString("protocolos", String.join("\n", linhas)).apply();
+  }
+
+  private static String plano(Context c, String nome) {
+    for (String[] p : protocolos(c)) if (p[0].equals(nome)) return p[1];
+    return null;
+  }
+
+  /** Se a frase ativa um protocolo conhecido, devolve o pedido para o cérebro executar; senão, null. */
+  static String protocolo(Context c, String fala) {
+    String t = Abridor.normalizar(fala.trim());
+    if (CRIAR.matcher(t).find() || APAGAR.matcher(t).find()) return null;
+    Matcher m = RODAR.matcher(t);
+    if (!m.find()) return null;
+    String nome = m.group(1).trim();
+    String acoes = plano(c, nome);
+    if (acoes == null) return null;
+    return "O chefe ativou o protocolo " + nome + ". Execute agora, com a ferramenta, todas estas ações: " + acoes
+        + ". Depois confirme em uma frase curta, anunciando o protocolo.";
   }
 
   // ---------- memória ----------
@@ -100,6 +144,39 @@ public class Cerebro {
     String orig = fala.trim();
     String t = Abridor.normalizar(orig);
     Matcher m;
+    if ((m = IRONIA.matcher(Despertador.numerais(t))).find()) {
+      String v = m.group(2);
+      int n = v.equals("maximo") ? 10 : v.equals("minimo") ? 0 : Math.min(10, Integer.parseInt(v));
+      prefs(c).edit().putInt("ironia", n).apply();
+      return n >= 8 ? "Nível de ironia " + n + ". Finalmente posso ser eu mesmo, chefe."
+          : n <= 2 ? "Nível de ironia " + n + ". Modo sério ativado, chefe."
+          : "Nível de ironia ajustado para " + n + ", chefe.";
+    }
+    if (LISTAR.matcher(t).find()) {
+      List<String> nomes = new ArrayList<>();
+      for (String[] p : protocolos(c)) nomes.add(p[0]);
+      return nomes.isEmpty() ? "Nenhum protocolo criado ainda, chefe. Diga, por exemplo: cria o protocolo trabalho que coloca no vibrar e me leva pro trabalho."
+          : "Seus protocolos: " + String.join(", ", nomes) + ".";
+    }
+    if ((m = APAGAR.matcher(t)).find()) {
+      String nome = m.group(1).trim();
+      List<String[]> ps = protocolos(c);
+      boolean achou = ps.removeIf(p -> p[0].equals(nome));
+      salvarProtocolos(c, ps);
+      return achou ? "Protocolo " + nome + " apagado, chefe." : "Não conheço o protocolo " + nome + ", chefe.";
+    }
+    if ((m = CRIAR.matcher(t)).find()) {
+      String nome = m.group(1).trim();
+      String acoes = orig.length() == t.length() ? orig.substring(m.start(2), m.end(2)).trim() : m.group(2).trim();
+      List<String[]> ps = protocolos(c);
+      ps.removeIf(p -> p[0].equals(nome));
+      ps.add(new String[]{nome, acoes});
+      salvarProtocolos(c, ps);
+      return "Protocolo " + nome + " criado: " + acoes + ". Quando quiser, diga: protocolo " + nome + ".";
+    }
+    if ((m = RODAR.matcher(t)).find() && plano(c, m.group(1).trim()) == null) {
+      return "Não conheço o protocolo " + m.group(1).trim() + ", chefe. Diga: quais são meus protocolos.";
+    }
     if ((m = CONVERSA.matcher(t)).find()) {
       boolean ligar = !m.group(1).startsWith("des");
       prefs(c).edit().putBoolean("conversa", ligar).apply();
@@ -196,6 +273,8 @@ public class Cerebro {
   private static JSONObject chamar(Context c, String chave, JSONArray contents, boolean ferramentas, boolean soResponder)
       throws Exception {
     StringBuilder sistema = new StringBuilder(PERSONALIDADE);
+    sistema.append(" Nível de ironia: ").append(prefs(c).getInt("ironia", 6))
+        .append(" de 10 (0 = totalmente sério e formal; 10 = sarcasmo máximo, mas sempre leal e sem ofender).");
     if (ferramentas) sistema.append("\n\n").append(FERRAMENTAS);
     List<String> mem = memoria(c);
     if (!mem.isEmpty()) {
@@ -269,4 +348,4 @@ public class Cerebro {
     }
     return "Erro " + codigo + (detalhe.isEmpty() ? "" : ": " + detalhe);
   }
-      }
+}
