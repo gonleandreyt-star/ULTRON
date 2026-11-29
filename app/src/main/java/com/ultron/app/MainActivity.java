@@ -7,7 +7,10 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.content.pm.PackageManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -39,6 +42,8 @@ import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
@@ -266,90 +271,49 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     pararFala();
     balao(texto, true, false);
-    String mente = Cerebro.comando(this, texto);
-    if (mente != null) {
-      balao(mente, false, false);
-      falar(mente);
+    // 1) comandos exatos: rápidos e sem gastar o Gemini
+    if (Localizacao.reconhece(this, texto) && Localizacao.semPermissao(this)) {
+      responder("Preciso da permissão de localização, chefe. Autorize e peça de novo.");
       return;
     }
-    String escuta = Escuta.comando(this, texto);
-    if (escuta != null) {
-      balao(escuta, false, false);
-      falar(escuta);
-      return;
-    }
-    String mensagem = AvisoService.comando(this, texto);
-    if (mensagem != null) {
-      balao(mensagem, false, false);
-      falar(mensagem);
-      return;
-    }
-    if (Localizacao.reconhece(this, texto)) {
-      if (Localizacao.semPermissao(this)) {
-        String aviso = "Preciso da permissão de localização, senhor. Autorize e peça de novo.";
-        balao(aviso, false, false);
-        falar(aviso);
+    if (!Localizacao.reconhece(this, texto) && !Informacoes.reconhece(texto)) {
+      String local = comandoLocal(texto);
+      if (local != null) {
+        responder(local);
         return;
       }
-      ocupado = true;
-      setStatus("Localizando…");
-      tela.reator.estado(Reator.PENSANDO);
-      new Thread(() -> {
-        String onde = Localizacao.responder(this, texto);
-        ui.post(() -> {
-          ocupado = false;
-          setStatus(PRONTO);
-          balao(onde, false, false);
-          falar(onde);
-        });
-      }).start();
-      return;
     }
-    String musica = Musica.tentar(this, texto);
-    if (musica != null) {
-      balao(musica, false, false);
-      falar(musica);
-      return;
-    }
-    String acao = Abridor.tentar(this, texto);
-    if (acao != null) {
-      balao(acao, false, false);
-      falar(acao);
-      return;
-    }
-    if (Informacoes.reconhece(texto)) {
-      ocupado = true;
-      setStatus("Buscando…");
-      tela.reator.estado(Reator.PENSANDO);
-      new Thread(() -> {
-        String info = Informacoes.responder(this, texto);
-        ui.post(() -> {
-          ocupado = false;
-          setStatus(PRONTO);
-          balao(info, false, false);
-          falar(info);
-          tela.atualizarClima(true);
-        });
-      }).start();
-      return;
-    }
-    try {
-      historico.put(new JSONObject().put("role", "user").put("content", texto));
-    } catch (JSONException ignorado) {
-      return;
+    // 2) o resto vai para o cérebro, que pode decidir executar comandos
+    boolean livre = !Localizacao.reconhece(this, texto) && !Informacoes.reconhece(texto);
+    if (livre) {
+      try {
+        historico.put(new JSONObject().put("role", "user").put("content", texto));
+      } catch (JSONException ignorado) {
+        return;
+      }
     }
     ocupado = true;
-    setStatus("Processando…");
+    setStatus(livre ? "Pensando…" : "Buscando…");
     tela.reator.estado(Reator.PENSANDO);
     final String k = chave();
     final JSONArray mensagens = recorte();
     new Thread(() -> {
+      if (!livre) {
+        String r = executarComando(texto);
+        ui.post(() -> {
+          ocupado = false;
+          setStatus(PRONTO);
+          responder(r == null ? "Não consegui, chefe." : r);
+          tela.atualizarClima(true);
+        });
+        return;
+      }
       String resposta = null;
       String erro = null;
       try {
-        resposta = Cerebro.perguntar(this, k, mensagens);
+        resposta = Cerebro.perguntar(this, k, mensagens, this::executarComando);
       } catch (UnknownHostException | SocketTimeoutException e) {
-        erro = "Parece que estou sem internet, senhor.";
+        erro = "Parece que estou sem internet, chefe.";
       } catch (Exception e) {
         erro = e.getMessage() == null ? "Tive um problema para responder." : e.getMessage();
       }
@@ -357,6 +321,57 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       final String er = erro;
       ui.post(() -> terminar(r, er));
     }).start();
+  }
+
+  private void responder(String r) {
+    balao(r, false, false);
+    falar(r);
+  }
+
+  // Comandos que rodam na tela (sem internet). Devolve a resposta ou null.
+  private String comandoLocal(String texto) {
+    String r = Cerebro.comando(this, texto);
+    if (r != null) return r;
+    r = Escuta.comando(this, texto);
+    if (r != null && r.startsWith("Modo escuta ativado") && !Settings.canDrawOverlays(this)) {
+      r = "Escuta ligada, chefe. Para eu abrir sozinho quando você me chamar, ative Exibir sobre outros apps para o ULTRON.";
+      try {
+        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+      } catch (Exception ignorado) {
+        // abre pelas configurações
+      }
+    }
+    if (r != null) return r;
+    r = AvisoService.comando(this, texto);
+    if (r != null) return r;
+    r = Musica.tentar(this, texto);
+    if (r != null) return r;
+    return Abridor.tentar(this, texto);
+  }
+
+  // Executa um comando vindo do cérebro (roda fora da tela). Devolve o resultado ou null.
+  private String executarComando(String cmd) {
+    if (Localizacao.reconhece(this, cmd)) {
+      if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+        return "sem permissão de localização: peça ao chefe para dizer 'onde eu estou' e autorizar";
+      return Localizacao.responder(this, cmd);
+    }
+    if (Informacoes.reconhece(cmd)) return Informacoes.responder(this, cmd);
+    final String[] r = new String[1];
+    CountDownLatch pronto = new CountDownLatch(1);
+    ui.post(() -> {
+      try {
+        r[0] = comandoLocal(cmd);
+      } finally {
+        pronto.countDown();
+      }
+    });
+    try {
+      pronto.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException ignorado) {
+      // segue
+    }
+    return r[0];
   }
 
   private void terminar(String resposta, String erro) {
