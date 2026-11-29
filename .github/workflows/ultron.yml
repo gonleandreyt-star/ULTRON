@@ -94,6 +94,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <queries>
                   <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
                   <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
@@ -357,6 +358,11 @@ jobs:
               s = open(arq, encoding="utf-8").read()
               for a, b in trocas:
                   s = s.replace(a, b)
+              if arq.endswith("AvisoService.java"):
+                  # o ULTRON também anota os valores dos bancos para o controle de gastos
+                  s = s.replace('if (cat != null && importante) guardarResumo(this, cat, nomeApp, quem, texto);',
+                                'if (cat != null && importante) guardarResumo(this, cat, nomeApp, quem, texto);\n'
+                                '    if ("banco".equals(cat)) Financas.registrar(this, nomeApp, quem, texto);')
               if arq.endswith("Escuta.java"):
                   s = re.sub(r'private static final String GRAMATICA =.*?;',
                              'private static final String GRAMATICA = "[\\"ultron\\", \\"ultra\\", \\"ultras\\", \\"ultrom\\", \\"oi ultra\\", \\"[unk]\\"]";',
