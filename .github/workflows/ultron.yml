@@ -119,7 +119,7 @@ jobs:
                   android:label="ULTRON"
                   android:icon="@mipmap/ic_launcher"
                   android:roundIcon="@mipmap/ic_launcher"
-                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  android:theme="@style/Ultron">
                   <activity
                       android:name=".Painel"
                       android:taskAffinity="com.ultron.app.painel"
@@ -197,10 +197,28 @@ jobs:
           cat > app/src/main/res/values/colors.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <color name="fundo">#0F0303</color>
+              <color name="fundo">#1E0303</color>
           </resources>
           EOF
 
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="Ultron" parent="@android:style/Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/fundo</item>
+                  <item name="android:colorPrimary">#FF3B30</item>
+                  <item name="android:colorAccent">#FF3B30</item>
+                  <item name="android:colorBackgroundFloating">#330707</item>
+                  <item name="android:alertDialogTheme">@style/UltronJanela</item>
+              </style>
+              <style name="UltronJanela" parent="@android:style/Theme.Material.Dialog.Alert">
+                  <item name="android:colorBackground">#330707</item>
+                  <item name="android:colorBackgroundFloating">#330707</item>
+                  <item name="android:colorAccent">#FF3B30</item>
+                  <item name="android:textColorPrimary">#FFECEC</item>
+                  <item name="android:textColorSecondary">#E07A72</item>
+              </style>
+          </resources>
+          EOF
           cat > app/src/main/res/drawable/ic_reator.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp" android:height="108dp"
