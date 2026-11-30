@@ -209,12 +209,14 @@ public class Painel extends Activity {
       List<String> ns = Hud.notas(this, 2);
       notas.setText(ns.isEmpty() ? "diga: anota…" : String.join("\n", ns));
       Hud.clima(this, c -> clima.mostrar(c[0], c[1], c[2], 0.5f, CIANO));
-      Hud.noticias(lista -> {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < Math.min(deitado ? 4 : 3, lista.size()); i++) sb.append("› ").append(lista.get(i)).append('\n');
-        noticias.setText(sb.length() == 0 ? "sem conexão" : sb.toString().trim());
-      });
     }
+    // notícias: a cada volta do relógio confere; o Hud só busca de novo se já passaram 15 minutos
+    Hud.noticias(lista -> {
+      StringBuilder sb = new StringBuilder();
+      for (int i = 0; i < Math.min(deitado ? 4 : 3, lista.size()); i++) sb.append("› ").append(lista.get(i)).append('\n');
+      String hora = Hud.noticiasEm() == 0 ? "" : "⟳ " + new SimpleDateFormat("HH:mm", BR).format(new Date(Hud.noticiasEm()));
+      noticias.setText(sb.length() == 0 ? "sem conexão" : sb.append(hora).toString().trim());
+    });
     ui.postDelayed(() -> atualizar(false), 10000);
   }
 
