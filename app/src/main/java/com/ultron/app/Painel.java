@@ -13,15 +13,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
@@ -29,12 +24,11 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 
-// A tela inicial do celular no estilo HUD do ULTRON: holograma no centro, painéis em volta e atalhos.
-// Em pé ou deitado, cada parte no seu lugar.
+// A tela inicial do celular no estilo HUD do ULTRON: holograma no centro e painéis em volta.
+// Tudo é por voz: tocar no holograma = falar; a barra de baixo abre a conversa para digitar.
 public class Painel extends Activity {
   private final Handler ui = new Handler(Looper.getMainLooper());
   private FrameLayout raiz;
-  private View gaveta;
   private Medidor data, energia, clima;
   private TextView status, sistema, gastos, noticias, notas;
   private Barra barraMem, barraDisco;
@@ -68,7 +62,7 @@ public class Painel extends Activity {
 
   @Override
   public void onBackPressed() {
-    fecharGaveta(); // é a tela inicial: o voltar só fecha a gaveta
+    // é a tela inicial: o voltar não faz nada
   }
 
   // ---------- montagem ----------
@@ -102,8 +96,7 @@ public class Painel extends Activity {
       paineis.addView(painelSistema(), new LinearLayout.LayoutParams(0, dp(150), 1));
       paineis.addView(painelNoticias(), margem(new LinearLayout.LayoutParams(0, dp(150), 1.3f)));
       tudo.addView(paineis);
-      tudo.addView(barraBusca(), topo(new LinearLayout.LayoutParams(-1, dp(40))));
-      tudo.addView(doca(new int[]{-2, -1, -3}), topo(new LinearLayout.LayoutParams(-1, dp(62))));
+      tudo.addView(barraBusca(), topo(new LinearLayout.LayoutParams(-1, dp(44))));
     } else {
       LinearLayout meio = linha();
       meio.setGravity(Gravity.TOP);
@@ -124,10 +117,8 @@ public class Painel extends Activity {
       meio.addView(centro, margem(new LinearLayout.LayoutParams(0, -1, 1.25f)));
       meio.addView(dir, margem(new LinearLayout.LayoutParams(0, -1, 1.25f)));
       tudo.addView(meio, new LinearLayout.LayoutParams(-1, 0, 1));
-      tudo.addView(doca(new int[]{-2, -1, -3}), topo(new LinearLayout.LayoutParams(-1, dp(56))));
     }
     raiz.addView(tudo, new FrameLayout.LayoutParams(-1, -1));
-    gaveta = null;
     setContentView(raiz);
     atualizar(true);
   }
@@ -187,34 +178,11 @@ public class Painel extends Activity {
   }
 
   private View barraBusca() {
-    TextView b = texto("  ⌕  PESQUISAR OU FALAR COM O ULTRON…", 11, APAGADO);
+    TextView b = texto("  ⌨  DIGITAR UM COMANDO PARA O ULTRON…", 11, APAGADO);
     b.setGravity(Gravity.CENTER_VERTICAL);
     b.setBackground(caixa(Color.argb(200, 60, 8, 8), CIANO));
     b.setOnClickListener(v -> abrirUltron(null));
     return b;
-  }
-
-  // -1 = falar (centro), -2 = gaveta com todos os apps, -3 = conversa com o ULTRON
-  private View doca(int[] itens) {
-    LinearLayout l = linha();
-    for (int n : itens) {
-      FrameLayout f = new FrameLayout(this);
-      int tam = n == -1 ? (deitado ? 52 : 60) : (deitado ? 44 : 48);
-      f.setBackground(oval(Color.argb(200, 60, 8, 8), n == -1 ? CIANO : VE()));
-      TextView t = texto(n == -1 ? "FALAR" : n == -2 ? "APPS" : "CONVERSA", n == -1 ? 11 : 8, n == -1 ? TEXTO : CLARO);
-      t.setGravity(Gravity.CENTER);
-      f.addView(t, new FrameLayout.LayoutParams(-1, -1));
-      f.setOnClickListener(v -> {
-        if (n == -1) falar();
-        else if (n == -2) abrirGaveta();
-        else abrirUltron(null);
-      });
-      LinearLayout cel = linha();
-      cel.setGravity(Gravity.CENTER);
-      cel.addView(f, new LinearLayout.LayoutParams(dp(tam), dp(tam)));
-      l.addView(cel, new LinearLayout.LayoutParams(0, -1, 1));
-    }
-    return l;
   }
 
   // ---------- dados ----------
@@ -260,74 +228,6 @@ public class Painel extends Activity {
     Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     if (pedido != null) i.putExtra("pedido", pedido);
     startActivity(i);
-  }
-
-  private void abrirGaveta() {
-    if (gaveta != null) return;
-    LinearLayout g = coluna();
-    g.setBackgroundColor(Color.argb(245, 40, 4, 4));
-    g.setPadding(dp(14), dp(14), dp(14), dp(8));
-    LinearLayout topo = linha();
-    TextView t = texto("TODOS OS APPS", 14, CIANO);
-    t.setLetterSpacing(0.25f);
-    topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView x = texto("✕", 22, TEXTO);
-    x.setPadding(dp(12), 0, dp(4), 0);
-    x.setOnClickListener(v -> fecharGaveta());
-    topo.addView(x);
-    g.addView(topo);
-    EditText busca = new EditText(this);
-    busca.setHint("Buscar app");
-    busca.setHintTextColor(APAGADO);
-    busca.setTextColor(TEXTO);
-    busca.setSingleLine(true);
-    busca.setBackground(caixa(PAINEL, BORDA));
-    busca.setPadding(dp(12), 0, dp(12), 0);
-    g.addView(busca, topo(new LinearLayout.LayoutParams(-1, dp(42))));
-    ScrollView rol = new ScrollView(this);
-    LinearLayout lista = coluna();
-    rol.addView(lista);
-    g.addView(rol, topo(new LinearLayout.LayoutParams(-1, 0, 1)));
-    List<Hud.App> apps = Hud.apps(this);
-    for (Hud.App a : apps) {
-      LinearLayout l = linha();
-      l.setPadding(0, dp(6), 0, dp(6));
-      ImageView i = new ImageView(this);
-      i.setImageDrawable(Hud.icone(this, a.pacote));
-      l.addView(i, new LinearLayout.LayoutParams(dp(34), dp(34)));
-      TextView n = texto(a.nome, 15, TEXTO);
-      n.setPadding(dp(12), 0, 0, 0);
-      l.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
-      l.setTag(a.nome.toLowerCase(BR));
-      l.setOnClickListener(v -> {
-        fecharGaveta();
-        Hud.abrir(this, a.pacote);
-      });
-      lista.addView(l);
-    }
-    busca.addTextChangedListener(new TextWatcher() {
-      public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-      }
-
-      public void onTextChanged(CharSequence s, int a, int b, int c) {
-      }
-
-      public void afterTextChanged(Editable e) {
-        String f = e.toString().toLowerCase(BR).trim();
-        for (int i = 0; i < lista.getChildCount(); i++) {
-          View v = lista.getChildAt(i);
-          v.setVisibility(f.isEmpty() || String.valueOf(v.getTag()).contains(f) ? View.VISIBLE : View.GONE);
-        }
-      }
-    });
-    gaveta = g;
-    raiz.addView(g, new FrameLayout.LayoutParams(-1, -1));
-  }
-
-  private void fecharGaveta() {
-    if (gaveta == null) return;
-    raiz.removeView(gaveta);
-    gaveta = null;
   }
 
   // ---------- peças ----------
