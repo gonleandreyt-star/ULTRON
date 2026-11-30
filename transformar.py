@@ -16,11 +16,26 @@ for arq in glob.glob("app/src/main/java/com/ultron/app/*.java"):
     s = open(arq, encoding="utf-8").read()
     for a, b in trocas:
         s = s.replace(a, b)
-    if arq.endswith("AvisoService.java"):
+    if arq.endswith("AvisoService.java") and "Espera.chegou" not in s:
         # o ULTRON também anota os valores dos bancos para o controle de gastos
         s = s.replace('if (cat != null && importante) guardarResumo(this, cat, nomeApp, quem, texto);',
                       'if (cat != null && importante) guardarResumo(this, cat, nomeApp, quem, texto);\n'
                       '    if ("banco".equals(cat)) Financas.registrar(this, nomeApp, quem, texto);')
+        # o ULTRON espera mensagens de alguém ("me avisa quando a Maria responder") e vibra no silencioso
+        s = s.replace('  static String comando(Context c, String fala) {\n',
+                      '  static String comando(Context c, String fala) {\n'
+                      '    String espera = Espera.comando(c, fala);\n'
+                      '    if (espera != null) return espera;\n')
+        s = s.replace('    // fica quieto no silencioso, no vibrar e durante ligações\n',
+                      '    AudioManager som = (AudioManager) getSystemService(AUDIO_SERVICE);\n'
+                      '    boolean quieto = som != null && (som.getRingerMode() != AudioManager.RINGER_MODE_NORMAL\n'
+                      '        || som.getMode() != AudioManager.MODE_NORMAL);\n'
+                      '    String esperada = Espera.chegou(this, sbn, nomeApp, quem, onde, texto, acao != null, vigiado, quieto);\n'
+                      '    if (esperada != null) {\n'
+                      '      if (pronto && !quieto) tts.speak(esperada, TextToSpeech.QUEUE_ADD, null, acao != null ? "resp|" + quem : sbn.getKey());\n'
+                      '      return;\n'
+                      '    }\n'
+                      '    // fica quieto no silencioso, no vibrar e durante ligações\n')
     if arq.endswith("Escuta.java"):
         s = re.sub(r'private static final String GRAMATICA =.*?;',
                    'private static final String GRAMATICA = "[\\"ultron\\", \\"ultra\\", \\"ultras\\", \\"ultrom\\", \\"oi ultra\\", \\"[unk]\\"]";',
