@@ -112,6 +112,14 @@ public class Agente {
         }
         case "pesquisar_internet":
           return pesquisar(chave, a.optString("pergunta", ""));
+        case "criar_planilha":
+          return Criador.planilha(c, chave, a.optString("pedido", ""), false);
+        case "editar_planilha":
+          return Criador.planilha(c, chave, a.optString("pedido", ""), true);
+        case "criar_site":
+          return Criador.site(c, chave, a.optString("pedido", ""), false);
+        case "editar_site":
+          return Criador.site(c, chave, a.optString("pedido", ""), true);
         case "consultar_financas":
           return Financas.consultar(c, a.optString("periodo", "mes"), a.optString("tipo", "tudo"));
         case "escrever_email": {
@@ -164,6 +172,15 @@ public class Agente {
     f.put(funcao("pesquisar_internet", "Pesquisa no Google informações atuais ou que você não sabe com certeza: notícias, "
         + "preços, cotações, resultados de jogos, eventos, horários, lançamentos, fatos recentes.",
         new JSONObject().put("pergunta", campo("STRING", "o que pesquisar, como uma pergunta completa")), "pergunta"));
+    JSONObject pedido = new JSONObject().put("pedido", campo("STRING",
+        "o pedido completo do chefe, com TODOS os detalhes que ele deu (tema, colunas, dados, cores, textos, contatos)"));
+    f.put(funcao("criar_planilha", "Cria uma planilha do Excel de qualquer tipo (controle, cronograma, orçamento, estoque, "
+        + "lista, notas...), salva nos Downloads e abre.", pedido, "pedido"));
+    f.put(funcao("editar_planilha", "Altera a última planilha criada (acrescentar colunas, linhas, fórmulas, mudar dados).",
+        pedido, "pedido"));
+    f.put(funcao("criar_site", "Cria um site/página completo (apresentação, cardápio, portfólio, convite, currículo...), "
+        + "salva nos Downloads e abre no navegador.", pedido, "pedido"));
+    f.put(funcao("editar_site", "Altera o último site criado (cores, textos, seções, fotos).", pedido, "pedido"));
     f.put(funcao("consultar_financas", "Soma gastos e entradas registrados das notificações dos bancos.",
         new JSONObject().put("periodo", campo("STRING", "hoje, ontem, semana, mes, 30dias ou tudo"))
             .put("tipo", campo("STRING", "gastos, entradas ou tudo")), "periodo"));
@@ -192,6 +209,29 @@ public class Agente {
     JSONArray candidatos = enviar(modelo, chave, corpo).optJSONArray("candidates");
     if (candidatos == null || candidatos.length() == 0) return null;
     return candidatos.getJSONObject(0).optJSONObject("content");
+  }
+
+  /** Gera conteúdo grande (planilha em JSON ou site em HTML) com o modelo forte; se ele recusar, o rápido assume. */
+  static String gerar(String chave, String sistema, String pedido, boolean json, int maxTokens) throws Exception {
+    JSONObject config = new JSONObject().put("maxOutputTokens", maxTokens);
+    if (json) config.put("responseMimeType", "application/json");
+    JSONObject corpo = new JSONObject()
+        .put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sistema))))
+        .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
+            .put("parts", new JSONArray().put(new JSONObject().put("text", pedido)))))
+        .put("generationConfig", config);
+    JSONObject r;
+    try {
+      r = enviar(FORTE, chave, corpo);
+    } catch (Falha f) {
+      if (f.codigo == 401 || f.codigo == 403) throw f;
+      r = enviar(RAPIDO, chave, corpo);
+    }
+    JSONArray cands = r.optJSONArray("candidates");
+    JSONObject cont = cands == null || cands.length() == 0 ? null : cands.getJSONObject(0).optJSONObject("content");
+    String t = texto(cont == null ? null : cont.optJSONArray("parts"));
+    if (t.isEmpty()) throw new Exception("resposta vazia");
+    return t;
   }
 
   /** O pesquisador: uma consulta separada, com a Pesquisa Google ligada. Devolve a resposta e as fontes. */
@@ -236,7 +276,7 @@ public class Agente {
     h.setRequestMethod("POST");
     h.setDoOutput(true);
     h.setConnectTimeout(15000);
-    h.setReadTimeout(90000);
+    h.setReadTimeout(180000); // sites grandes demoram
     h.setRequestProperty("x-goog-api-key", chave);
     h.setRequestProperty("content-type", "application/json");
     try (OutputStream os = h.getOutputStream()) {
