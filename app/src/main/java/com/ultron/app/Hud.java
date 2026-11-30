@@ -130,15 +130,22 @@ public class Hud {
     return r;
   }
 
-  // ---------- notícias (guardadas por 30 minutos) ----------
+  // ---------- notícias (renovadas a cada 15 minutos) ----------
   private static List<String> noticias = new ArrayList<>();
   private static long noticiasEm = 0;
+  private static boolean buscando = false; // evita duas buscas ao mesmo tempo
+
+  /** Hora da última busca de notícias (0 = nunca). */
+  static long noticiasEm() {
+    return noticiasEm;
+  }
 
   static void noticias(Pronto<List<String>> pronto) {
-    if (System.currentTimeMillis() - noticiasEm < 30 * 60000L && !noticias.isEmpty()) {
+    if (buscando || (System.currentTimeMillis() - noticiasEm < 15 * 60000L && !noticias.isEmpty())) {
       pronto.com(noticias);
       return;
     }
+    buscando = true;
     new Thread(() -> {
       try {
         List<String> n = Informacoes.manchetes(baixar("https://news.google.com/rss?hl=pt-BR&gl=BR&ceid=BR:pt-419"), 6);
@@ -149,7 +156,10 @@ public class Hud {
       } catch (Exception ignorado) {
         // sem internet: mostra o que tinha
       }
-      UI.post(() -> pronto.com(noticias));
+      UI.post(() -> {
+        buscando = false;
+        pronto.com(noticias);
+      });
     }).start();
   }
 
