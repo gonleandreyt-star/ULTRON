@@ -1,7 +1,6 @@
 package com.ultron.app;
 
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -18,7 +17,6 @@ import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.AlarmClock;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -44,7 +42,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-// A cara do ULTRON: painel HUD, holograma animado, atalhos e conversa
+// A cara do ULTRON: painel HUD, holograma animado e conversa (tudo por voz; o único botão é o ⚙)
 public class Tela {
   static final int CIANO = Color.parseColor("#4FD8FF"), AZUL = Color.parseColor("#1D9FD6"),
       FUNDO = Color.parseColor("#030912"), PAINEL = Color.parseColor("#0A1626"), BORDA = Color.parseColor("#1B3A57"),
@@ -62,7 +60,6 @@ public class Tela {
   private final TextView status;
   private final Medidor relogio, bateria, clima;
   private final Handler ui = new Handler(Looper.getMainLooper());
-  private boolean lanterna = false;
   private long climaEm = 0;
 
   Tela(MainActivity a) {
@@ -84,8 +81,6 @@ public class Tela {
     sub.setLetterSpacing(0.3f);
     nomes.addView(sub);
     topo.addView(nomes, new LinearLayout.LayoutParams(0, -2, 1));
-    topo.addView(icone("⌂", v -> a.startActivity(new Intent(a, Painel.class))));
-    topo.addView(icone("↺", v -> a.novaConversa()));
     topo.addView(icone("⚙", v -> a.pedirChave()));
     raiz.addView(topo);
 
@@ -110,16 +105,6 @@ public class Tela {
     status.setPadding(0, dp(2), 0, dp(8));
     raiz.addView(status);
 
-    LinearLayout atalhos = linha();
-    atalhos.addView(atalho("🔦", "LANTERNA", v -> {
-      lanterna = !lanterna;
-      a.enviar(lanterna ? "Liga a lanterna" : "Desliga a lanterna");
-    }));
-    atalhos.addView(atalho("⛅", "CLIMA", v -> a.enviar("Como está o tempo?")));
-    atalhos.addView(atalho("📰", "NOTÍCIAS", v -> a.enviar("Quais as notícias de hoje?")));
-    atalhos.addView(atalho("⏰", "ALARMES", v -> abrir(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
-    atalhos.addView(atalho("📝", "NOTAS", v -> a.enviar("Lê minhas anotações")));
-    raiz.addView(atalhos);
 
     LinearLayout painel = new LinearLayout(a);
     painel.setOrientation(LinearLayout.VERTICAL);
@@ -312,29 +297,4 @@ public class Tela {
     return t;
   }
 
-  private LinearLayout atalho(String simbolo, String nome, View.OnClickListener acao) {
-    LinearLayout c = new LinearLayout(a);
-    c.setOrientation(LinearLayout.VERTICAL);
-    c.setGravity(Gravity.CENTER_HORIZONTAL);
-    TextView i = texto(simbolo, 20, TEXTO);
-    i.setGravity(Gravity.CENTER);
-    i.setBackground(oval(Color.argb(120, 10, 22, 38), CIANO));
-    c.addView(i, new LinearLayout.LayoutParams(dp(50), dp(50)));
-    TextView n = texto(nome, 9, APAGADO);
-    n.setLetterSpacing(0.1f);
-    n.setPadding(0, dp(4), 0, 0);
-    c.addView(n);
-    c.setOnClickListener(acao);
-    c.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    return c;
-  }
-
-  private void abrir(Intent i) {
-    try {
-      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-      a.startActivity(i);
-    } catch (Exception e) {
-      balao("Não encontrei o app de relógio, senhor.", false, true);
-    }
-  }
 }
