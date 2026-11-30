@@ -38,7 +38,7 @@ public class Agente {
       this.codigo = codigo;
     }
   }
-  private static final int MAX_ETAPAS = 4;
+  private static final int MAX_ETAPAS = 12; // controlar um app passo a passo precisa de mais etapas
 
   static String perguntar(Context c, String chave, JSONArray mensagens, Cerebro.Executor exec) throws Exception {
     JSONArray contents = new JSONArray();
@@ -139,12 +139,28 @@ public class Agente {
           feitos.add("Texto pronto, chefe. Escolha para quem enviar.");
           return "tela de compartilhar aberta; o chefe escolhe o app e o contato";
         }
+        // ---------- controle de apps (Controle.java) ----------
+        case "ver_tela":
+          return ouPermissao(c, Controle.verTela());
+        case "tocar_na_tela":
+          return ouPermissao(c, Controle.tocar(a.optInt("numero", -1), a.optBoolean("segurar", false)));
+        case "digitar_na_tela":
+          return ouPermissao(c, Controle.digitar(a.optInt("numero", -1), a.optString("texto", "")));
+        case "rolar_tela":
+          return ouPermissao(c, Controle.rolar(a.optString("direcao", "baixo")));
+        case "botao_do_sistema":
+          return ouPermissao(c, Controle.botao(a.optString("botao", "voltar")));
         default:
           return "ferramenta desconhecida";
       }
     } catch (Exception e) {
       return "erro ao executar: " + e.getMessage();
     }
+  }
+
+  /** Se o controle de apps estiver desligado, abre a Acessibilidade e avisa o cérebro. */
+  private static String ouPermissao(Context c, String resultado) {
+    return resultado == null ? Controle.pedirPermissao(c) : resultado;
   }
 
   private static void abrir(Context c, Intent i) {
@@ -190,6 +206,27 @@ public class Agente {
         "assunto", "texto"));
     f.put(funcao("compartilhar_texto", "Abre a tela de compartilhar com um texto pronto (mensagem, recado, convite) "
         + "para o chefe escolher o app e o contato.", new JSONObject().put("texto", campo("STRING", "o texto pronto")), "texto"));
+
+    // controle de apps: ver a tela e agir dentro de qualquer app
+    f.put(funcao("ver_tela", "Lê a tela atual do celular: o app aberto e os itens numerados ([3] botão \"Enviar\"). "
+        + "Use para fazer algo dentro de um app que não tenha comando pronto: primeiro abra o app com executar_comandos "
+        + "('abre o <app>'), depois veja a tela e vá tocando e digitando pelos números. Cada ação já devolve a tela nova. "
+        + "REGRAS: antes de enviar mensagem, publicar, comprar, pagar, transferir, apagar ou confirmar algo que não dá para "
+        + "desfazer, pare e pergunte ao chefe, dizendo exatamente o que vai fazer (exceto se ele já pediu isso com todas as "
+        + "letras, como 'manda oi pra Maria no WhatsApp'). Nunca digite senhas nem códigos de verificação. "
+        + "Se a tela não tiver o que precisa, role ou volte em vez de chutar.",
+        new JSONObject().put("motivo", campo("STRING", "o que você procura na tela (opcional)"))));
+    f.put(funcao("tocar_na_tela", "Toca em um item da última tela lida, pelo número.",
+        new JSONObject().put("numero", campo("INTEGER", "o número do item, como aparece entre colchetes"))
+            .put("segurar", campo("BOOLEAN", "true para tocar e segurar (toque longo); normalmente false")), "numero"));
+    f.put(funcao("digitar_na_tela", "Escreve um texto num campo de texto da tela (substitui o que havia nele).",
+        new JSONObject().put("numero", campo("INTEGER", "o número do campo de texto; -1 para o campo que já está selecionado"))
+            .put("texto", campo("STRING", "o texto a escrever")), "numero", "texto"));
+    f.put(funcao("rolar_tela", "Rola a tela para ver mais itens.",
+        new JSONObject().put("direcao", campo("STRING", "baixo, cima, esquerda ou direita")), "direcao"));
+    f.put(funcao("botao_do_sistema", "Usa os botões do Android.",
+        new JSONObject().put("botao", campo("STRING", "voltar, inicio, recentes, notificacoes ou configuracoes_rapidas")),
+        "botao"));
     return new JSONArray().put(new JSONObject().put("functionDeclarations", f));
   }
 
