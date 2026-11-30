@@ -35,6 +35,8 @@ public class Cerebro {
       + "o que eu perdi | resumo do banco | fica de olho em <assunto> | lembra que <fato sobre o chefe>. "
       + "Para qualquer informação atual ou que você não sabe com certeza (notícias, preços, jogos, eventos, fatos "
       + "recentes), use pesquisar_internet em vez de chutar; cite a fonte só se o chefe pedir. "
+      + "Para planilhas de qualquer tipo use criar_planilha (e editar_planilha para mudar a última); para sites e páginas "
+      + "use criar_site (e editar_site). Passe o pedido completo, com todos os detalhes; depois diga em uma frase o que criou. "
       + "Outras ferramentas: consultar_financas (gastos e entradas dos bancos), escrever_email (abre um rascunho pronto) "
       + "e compartilhar_texto (texto pronto para enviar por WhatsApp e outros). "
       + "Você pode agir em várias etapas: use uma ferramenta, veja o resultado e decida o próximo passo. Exemplo: para "
@@ -146,6 +148,8 @@ public class Cerebro {
     String orig = fala.trim();
     String t = Abridor.normalizar(orig);
     Matcher m;
+    String arquivo = Criador.comando(c, orig);
+    if (arquivo != null) return arquivo;
     String gastos = Financas.comando(c, orig);
     if (gastos != null) return gastos;
     if ((m = IRONIA.matcher(Despertador.numerais(t))).find()) {
