@@ -330,10 +330,10 @@ class Fundo extends Drawable {
   public void draw(Canvas cv) {
     Rect b = getBounds();
     p.setShader(new RadialGradient(b.exactCenterX(), b.height() * 0.3f, Math.max(b.width(), b.height()) * 0.8f,
-        Color.parseColor("#2A0808"), FUNDO, Shader.TileMode.CLAMP));
+        Color.parseColor("#520A0A"), FUNDO, Shader.TileMode.CLAMP));
     cv.drawRect(b, p);
     p.setShader(null);
-    p.setColor(Color.argb(14, 255, 59, 48));
+    p.setColor(Color.argb(34, 255, 59, 48));
     p.setStrokeWidth(1);
     for (int x = b.left; x < b.right; x += passo) cv.drawLine(x, b.top, x, b.bottom, p);
     for (int y = b.top; y < b.bottom; y += passo) cv.drawLine(b.left, y, b.right, y, p);
