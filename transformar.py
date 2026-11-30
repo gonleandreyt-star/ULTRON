@@ -45,3 +45,39 @@ for arq in glob.glob("app/src/main/java/com/ultron/app/*.java"):
                    s, flags=re.S)
     open(arq, "w", encoding="utf-8").write(s)
 print("ULTRON pronto:", sorted(glob.glob("app/src/main/java/com/ultron/app/*.java")))
+
+# ---------- controle de apps: registra o serviço de Acessibilidade (Controle.java) ----------
+import os
+manifesto = "app/src/main/AndroidManifest.xml"
+m = open(manifesto, encoding="utf-8").read()
+if ".Controle" not in m:
+    m = m.replace("</application>", """    <service
+            android:name=".Controle"
+            android:exported="false"
+            android:label="ULTRON - controle de apps"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/controle" />
+        </service>
+    </application>""", 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+os.makedirs("app/src/main/res/xml", exist_ok=True)
+os.makedirs("app/src/main/res/values", exist_ok=True)
+open("app/src/main/res/xml/controle.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:notificationTimeout="100"
+    android:description="@string/controle_descricao" />
+""")
+open("app/src/main/res/values/textos_controle.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="controle_descricao">Deixa o ULTRON ler a tela e tocar, digitar e rolar nos apps quando você pedir por voz.</string>
+</resources>
+""")
+print("Controle de apps registrado no manifesto")
