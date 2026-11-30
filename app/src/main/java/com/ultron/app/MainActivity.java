@@ -51,7 +51,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   private static final int REQ_VOZ = 7;
   private static final int REQ_RESPOSTA = 8;
-  private static final String PRONTO = "Toque no reator para falar";
+  private static final String PRONTO = "Toque no holograma ou diga Ultron";
 
   private final Handler ui = new Handler(Looper.getMainLooper());
   private SharedPreferences prefs;
@@ -375,6 +375,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   // Comandos que rodam na tela (sem internet). Devolve a resposta ou null.
   private String comandoLocal(String texto) {
+    if (Abridor.normalizar(texto).matches("^(comeca |inicia |abre )?(uma )?(nova conversa|conversa nova|limpa a conversa|apaga a conversa|esquece (essa|esta) conversa)[.!]*$")) {
+      novaConversa();
+      return "Conversa nova, chefe. O que eu falei antes já era.";
+    }
     String r = Atualizador.comando(this, texto, this::responder);
     if (r != null) return r;
     r = Cerebro.comando(this, texto);
