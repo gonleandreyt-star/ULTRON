@@ -5,26 +5,49 @@ import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
+import org.json.JSONArray;
+
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-// Controle de apps: o ULTRON lê a tela de qualquer app e toca, digita, rola e usa os botões do sistema.
+// Controle de apps: o ULTRON lê a tela de qualquer app (texto + print), toca, digita, rola,
+// usa os botões do sistema e mexe no painel rápido (Wi-Fi, Bluetooth, dados...).
 // Funciona pelo serviço de Acessibilidade do Android (o chefe liga uma vez em Configurações > Acessibilidade).
-// O Gemini vê a tela como uma lista numerada ("[3] botão Enviar") e manda tocar ou digitar pelo número.
 public class Controle extends AccessibilityService {
   private static volatile Controle ativo;
+  private static volatile long ultimoEvento;
+  private static volatile String imagem; // último print (JPEG em base64) esperando ir para o Gemini
   private static final List<AccessibilityNodeInfo> itens = new ArrayList<>();
   private static final int MAX_ITENS = 150;
   private static final int MAX_TEXTO = 6000;
+  private static final int MAX_ACOES = 10;
+
+  private static final Pattern DIGITAR = Pattern.compile(
+      "^(?:digitar|digita|digite|escrever|escreve|escreva)\\s*(?:(\\d+)\\s*:)?\\s*:?\\s*(.*)$",
+      Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  private static final Pattern PONTO = Pattern.compile("^(?:tocar no ponto|tocar ponto|tocar_ponto|ponto)\\s*(\\d{1,4})\\s*[,; x]\\s*(\\d{1,4})$");
+  private static final Pattern SEGUNDOS = Pattern.compile("(\\d+(?:[.,]\\d+)?)");
 
   @Override
   protected void onServiceConnected() {
@@ -34,7 +57,7 @@ public class Controle extends AccessibilityService {
 
   @Override
   public void onAccessibilityEvent(AccessibilityEvent e) {
-    // não precisa reagir a eventos: a tela é lida só quando o cérebro pede
+    ultimoEvento = SystemClock.uptimeMillis(); // usado para saber quando a tela parou de mudar
   }
 
   @Override
@@ -70,15 +93,22 @@ public class Controle extends AccessibilityService {
         + "'ULTRON - controle de apps' (em Apps baixados ou Serviços instalados). Avise o chefe e pare aqui.";
   }
 
+  /** O print mais recente, para o Agente mandar ao Gemini (só uma vez). */
+  static String tirarImagem() {
+    String i = imagem;
+    imagem = null;
+    return i;
+  }
+
   // ---------- ler a tela ----------
-  static String verTela() {
+  static String verTela(boolean comImagem) {
     Controle s = ativo;
     if (s == null) return null;
-    esperar(700); // dá tempo da tela terminar de mudar
+    esperarCalma();
     AccessibilityNodeInfo raiz = null;
     for (int t = 0; t < 4 && raiz == null; t++) {
       raiz = s.getRootInActiveWindow();
-      if (raiz == null) esperar(400);
+      if (raiz == null) esperar(300);
     }
     if (raiz == null) return "Não consegui ler a tela agora.";
     StringBuilder sb = new StringBuilder();
@@ -86,10 +116,17 @@ public class Controle extends AccessibilityService {
       itens.clear();
       sb.append("App na tela: ").append(nomeApp(s, raiz.getPackageName())).append('\n');
       percorrer(raiz, sb, 0);
-      if (itens.isEmpty()) sb.append("(nada legível: pode ser vídeo, jogo ou tela protegida)\n");
+      if (itens.isEmpty()) sb.append("(nenhum texto legível: veja o print)\n");
     }
     String r = sb.toString();
-    return r.length() > MAX_TEXTO ? r.substring(0, MAX_TEXTO) + "\n(tela cortada; role para ver mais)" : r;
+    if (r.length() > MAX_TEXTO) r = r.substring(0, MAX_TEXTO) + "\n(tela cortada; role para ver mais)";
+    if (comImagem) {
+      imagem = print(s);
+      r += imagem != null
+          ? "\n(Print da tela anexado. Para tocar em algo sem texto, use 'ponto X Y' com X e Y de 0 a 1000 na imagem.)"
+          : "\n(O print não saiu: tela protegida ou Android antigo. Use só os textos.)";
+    }
+    return r;
   }
 
   private static void percorrer(AccessibilityNodeInfo n, StringBuilder sb, int prof) {
@@ -108,6 +145,7 @@ public class Controle extends AccessibilityService {
       if (!rotulo.isEmpty()) sb.append(" \"").append(rotulo).append('"');
       if (edita && !dica.isEmpty() && !dica.equals(rotulo)) sb.append(" (dica: ").append(dica).append(')');
       if (n.isCheckable()) sb.append(n.isChecked() ? " (ligado)" : " (desligado)");
+      if (n.isFocused() && edita) sb.append(" (selecionado)");
       if (!n.isEnabled()) sb.append(" (desativado)");
       sb.append('\n');
       itens.add(n);
@@ -121,29 +159,119 @@ public class Controle extends AccessibilityService {
     }
   }
 
-  // ---------- agir ----------
-  static String tocar(int numero, boolean segurar) {
-    Controle s = ativo;
-    if (s == null) return null;
-    AccessibilityNodeInfo n = pegar(numero);
-    if (n == null) return "O item [" + numero + "] não existe. Veja a tela de novo.\n" + verTela();
-    int acao = segurar ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK;
-    AccessibilityNodeInfo alvo = n;
-    while (alvo != null && !(segurar ? alvo.isLongClickable() : alvo.isClickable())) alvo = alvo.getParent();
-    boolean ok = alvo != null && alvo.performAction(acao);
-    if (!ok) ok = toqueNaTela(s, n, segurar); // alguns apps só aceitam toque de "dedo"
-    return (ok ? "Toquei em [" + numero + "]." : "Não consegui tocar em [" + numero + "].") + "\nTela agora:\n" + verTela();
+  // ---------- print da tela (Android 11+) ----------
+  private static String print(Controle s) {
+    if (Build.VERSION.SDK_INT < 30) return null;
+    try {
+      final ScreenshotResult[] res = {null};
+      final CountDownLatch pronto = new CountDownLatch(1);
+      s.takeScreenshot(Display.DEFAULT_DISPLAY, s.getMainExecutor(), new TakeScreenshotCallback() {
+        @Override
+        public void onSuccess(ScreenshotResult r) {
+          res[0] = r;
+          pronto.countDown();
+        }
+
+        @Override
+        public void onFailure(int erro) {
+          pronto.countDown();
+        }
+      });
+      if (!pronto.await(3, TimeUnit.SECONDS) || res[0] == null) return null;
+      HardwareBuffer hb = res[0].getHardwareBuffer();
+      Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res[0].getColorSpace());
+      if (hw == null) {
+        hb.close();
+        return null;
+      }
+      Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
+      hw.recycle();
+      hb.close();
+      int largura = 480; // pequeno: o Gemini enxerga bem e gasta pouco
+      int altura = Math.round(sw.getHeight() * (largura / (float) sw.getWidth()));
+      Bitmap peq = Bitmap.createScaledBitmap(sw, largura, altura, true);
+      sw.recycle();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      peq.compress(Bitmap.CompressFormat.JPEG, 60, out);
+      peq.recycle();
+      return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    } catch (Exception e) {
+      return null;
+    }
   }
 
-  static String digitar(int numero, String texto) {
+  // ---------- agir: várias ações de uma vez ----------
+  /** Executa uma lista de ações em sequência e devolve o que aconteceu e a tela final. */
+  static String agir(JSONArray acoes) {
     Controle s = ativo;
     if (s == null) return null;
+    List<String> log = new ArrayList<>();
+    for (int i = 0; acoes != null && i < acoes.length() && i < MAX_ACOES; i++) {
+      String a = acoes.optString(i).trim();
+      if (a.isEmpty()) continue;
+      String r;
+      try {
+        r = umaAcao(s, a);
+      } catch (Exception e) {
+        r = "FALHOU: " + e.getMessage();
+      }
+      log.add(a + " -> " + r);
+      if (r.startsWith("FALHOU")) {
+        log.add("(parei aqui; as próximas ações não foram feitas)");
+        break;
+      }
+      esperarCalma();
+    }
+    if (log.isEmpty()) return "Nenhuma ação recebida.";
+    return String.join("\n", log) + "\n\nTela agora:\n" + verTela(false);
+  }
+
+  private static String umaAcao(Controle s, String a) {
+    String t = Abridor.normalizar(a).replace("\"", "").replace("'", "");
+    Matcher m;
+    if ((m = DIGITAR.matcher(a)).find()) {
+      int num = m.group(1) == null ? -1 : Integer.parseInt(m.group(1));
+      return digitar(s, num, tirarAspas(m.group(2)));
+    }
+    if ((m = PONTO.matcher(t)).find()) {
+      return ponto(s, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), false);
+    }
+    if (t.matches("^(tocar|toca|toque|clicar|clica|segurar|segura|segure)\\s+.+")) {
+      boolean segurar = t.startsWith("segur");
+      String alvo = tirarAspas(a.substring(a.indexOf(' ') + 1).trim());
+      AccessibilityNodeInfo n = null;
+      if (alvo.matches("\\[?\\d+\\]?")) n = pegar(Integer.parseInt(alvo.replaceAll("\\D", "")));
+      if (n == null) n = acharPorNome(s, alvo);
+      if (n == null) return "FALHOU: não achei '" + alvo + "' na tela";
+      return clicar(s, n, segurar) ? "ok" : "FALHOU: o app não aceitou o toque";
+    }
+    if (t.startsWith("rolar") || t.startsWith("rola")) {
+      String d = t.replaceFirst("^rola(r)?\\s*(para|pra)?\\s*(a |o )?", "").trim();
+      return rolar(s, d.isEmpty() ? "baixo" : d);
+    }
+    if (t.matches("^(enter|confirmar teclado|enviar teclado|ok do teclado|pesquisar no teclado)$")) {
+      return enter(s);
+    }
+    if (t.startsWith("esperar") || t.startsWith("espera") || t.startsWith("aguardar")) {
+      Matcher n = SEGUNDOS.matcher(t);
+      double seg = n.find() ? Double.parseDouble(n.group(1).replace(',', '.')) : 1;
+      esperar((long) (Math.min(seg, 5) * 1000));
+      return "ok";
+    }
+    String global = botaoGlobal(s, t);
+    if (global != null) return global;
+    return "FALHOU: ação não entendida. Use tocar, segurar, digitar, ponto, rolar, enter, esperar, voltar, inicio, "
+        + "recentes, notificacoes ou configuracoes rapidas";
+  }
+
+  private static String digitar(Controle s, int numero, String texto) {
     AccessibilityNodeInfo n = pegar(numero);
     if (n == null || !n.isEditable()) {
       AccessibilityNodeInfo raiz = s.getRootInActiveWindow();
       n = raiz == null ? null : raiz.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+      if (n == null || !n.isEditable()) n = primeiroCampo(raiz);
     }
-    if (n == null) return "Não achei campo de texto para digitar. Toque no campo primeiro.\n" + verTela();
+    if (n == null) return "FALHOU: não achei campo de texto; toque no campo primeiro";
     Bundle b = new Bundle();
     b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto);
     boolean ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
@@ -152,38 +280,203 @@ public class Controle extends AccessibilityService {
       esperar(300);
       ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
     }
-    return (ok ? "Texto digitado." : "Não consegui digitar nesse campo.") + "\nTela agora:\n" + verTela();
+    return ok ? "ok" : "FALHOU: o campo não aceitou o texto";
   }
 
-  static String rolar(String direcao) {
-    Controle s = ativo;
-    if (s == null) return null;
-    String d = Abridor.normalizar(direcao);
+  private static String enter(Controle s) {
+    if (Build.VERSION.SDK_INT < 30) return "FALHOU: o Android deste celular não tem enter por acessibilidade; toque no botão";
+    AccessibilityNodeInfo raiz = s.getRootInActiveWindow();
+    AccessibilityNodeInfo n = raiz == null ? null : raiz.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+    if (n == null) return "FALHOU: nenhum campo selecionado";
+    return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())
+        ? "ok" : "FALHOU: o teclado não aceitou; toque no botão de enviar/pesquisar";
+  }
+
+  private static String ponto(Controle s, int x, int y, boolean segurar) {
+    int[] tam = tamanhoTela(s);
+    Path p = new Path();
+    p.moveTo(tam[0] * Math.min(x, 1000) / 1000f, tam[1] * Math.min(y, 1000) / 1000f);
+    return gesto(s, p, segurar ? 900 : 80) ? "ok" : "FALHOU: o toque não foi aceito";
+  }
+
+  private static String rolar(Controle s, String d) {
     boolean frente = d.startsWith("baixo") || d.startsWith("direita") || d.startsWith("frente");
     AccessibilityNodeInfo lista = maiorRolavel(s.getRootInActiveWindow());
     boolean ok = lista != null && lista.performAction(frente
         ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
     if (!ok) ok = arrastar(s, d);
-    return (ok ? "Rolei para " + direcao + "." : "Não deu para rolar.") + "\nTela agora:\n" + verTela();
+    return ok ? "ok" : "FALHOU: não deu para rolar";
   }
 
-  static String botao(String qual) {
-    Controle s = ativo;
-    if (s == null) return null;
-    String q = Abridor.normalizar(qual);
+  private static String botaoGlobal(Controle s, String q) {
     int acao;
     if (q.startsWith("volt")) acao = GLOBAL_ACTION_BACK;
-    else if (q.startsWith("inic") || q.startsWith("home")) acao = GLOBAL_ACTION_HOME;
+    else if (q.startsWith("inicio") || q.startsWith("home") || q.startsWith("tela inicial")) acao = GLOBAL_ACTION_HOME;
     else if (q.startsWith("recent")) acao = GLOBAL_ACTION_RECENTS;
     else if (q.startsWith("notific")) acao = GLOBAL_ACTION_NOTIFICATIONS;
     else if (q.contains("rapid")) acao = GLOBAL_ACTION_QUICK_SETTINGS;
     else if (q.startsWith("bloque") && Build.VERSION.SDK_INT >= 28) acao = GLOBAL_ACTION_LOCK_SCREEN;
-    else return "Botão desconhecido. Use: voltar, inicio, recentes, notificacoes ou configuracoes_rapidas.";
-    boolean ok = s.performGlobalAction(acao);
-    return (ok ? "Feito." : "O Android recusou.") + "\nTela agora:\n" + verTela();
+    else return null;
+    return s.performGlobalAction(acao) ? "ok" : "FALHOU: o Android recusou";
+  }
+
+  // ---------- painel rápido: Wi-Fi, Bluetooth, dados, avião... ----------
+  /**
+   * Liga/desliga um botão do painel rápido. ligar = null alterna.
+   * Devolve null se o controle de apps estiver desligado.
+   */
+  static String bloco(String[] nomes, Boolean ligar, String falado) {
+    Controle s = ativo;
+    if (s == null) return null;
+    s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+    esperar(500);
+    esperarCalma();
+    AccessibilityNodeInfo n = acharBloco(s, nomes);
+    if (n == null) { // em alguns celulares a primeira puxada abre só metade do painel
+      s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+      esperar(400);
+      esperarCalma();
+      n = acharBloco(s, nomes);
+    }
+    if (n == null) return "Não achei o botão de " + falado + " no painel rápido. O painel ficou aberto: use ver_tela.";
+    Boolean antes = estado(n);
+    if (ligar != null && antes != null && antes.equals(ligar)) {
+      fechar(s);
+      return falado + " já estava " + (ligar ? "ligado." : "desligado.");
+    }
+    boolean ok = clicar(s, n, false);
+    esperar(400);
+    esperarCalma();
+    if (!ok) {
+      fechar(s);
+      return "O painel não aceitou o toque em " + falado + ".";
+    }
+    AccessibilityNodeInfo depois = acharBloco(s, nomes);
+    if (depois == null) {
+      // o painel sumiu: abriu uma janela de confirmação ou uma tela de configurações
+      return "Toquei em " + falado + " e abriu outra janela. Use ver_tela para ver e confirmar.";
+    }
+    Boolean agora = estado(depois);
+    fechar(s);
+    if (agora == null) return "Toquei em " + falado + ", mas não consegui confirmar se ficou ligado ou desligado.";
+    return falado + (agora ? " ligado." : " desligado.");
+  }
+
+  private static AccessibilityNodeInfo acharBloco(Controle s, String[] nomes) {
+    AccessibilityNodeInfo melhor = null;
+    int nota = 0;
+    for (AccessibilityNodeInfo raiz : raizes(s)) {
+      List<AccessibilityNodeInfo> todos = new ArrayList<>();
+      juntar(raiz, todos, 0);
+      for (AccessibilityNodeInfo n : todos) {
+        String rot = chave(limpar(n.getText()) + " " + limpar(n.getContentDescription()));
+        for (String nome : nomes) {
+          int v = rot.equals(nome) ? 3 : rot.startsWith(nome) ? 2 : (" " + rot + " ").contains(" " + nome + " ") ? 1 : 0;
+          if (v > nota) {
+            nota = v;
+            melhor = n;
+          }
+        }
+      }
+    }
+    return melhor;
+  }
+
+  private static Boolean estado(AccessibilityNodeInfo n) {
+    AccessibilityNodeInfo t = n;
+    while (t != null && !t.isClickable()) t = t.getParent();
+    if (t == null) t = n;
+    if (t.isCheckable()) return t.isChecked();
+    String extra = Build.VERSION.SDK_INT >= 30 && t.getStateDescription() != null ? t.getStateDescription().toString() : "";
+    String tudo = " " + Abridor.normalizar(textoTodo(t, 0) + " " + extra) + " ";
+    if (tudo.matches(".*\\b(desativad\\w*|desligad\\w*|off|inativ\\w*|desconectad\\w*)\\b.*")) return false;
+    if (tudo.matches(".*\\b(ativad\\w*|ligad\\w*|on|conectad\\w*)\\b.*")) return true;
+    return null;
+  }
+
+  private static void fechar(Controle s) {
+    for (int i = 0; i < 2; i++) {
+      AccessibilityNodeInfo r = s.getRootInActiveWindow();
+      if (r == null || !"com.android.systemui".contentEquals(String.valueOf(r.getPackageName()))) return;
+      s.performGlobalAction(GLOBAL_ACTION_BACK);
+      esperar(350);
+    }
   }
 
   // ---------- ajudantes ----------
+  private static List<AccessibilityNodeInfo> raizes(Controle s) {
+    List<AccessibilityNodeInfo> rs = new ArrayList<>();
+    AccessibilityNodeInfo ativa = s.getRootInActiveWindow();
+    if (ativa != null) rs.add(ativa);
+    try {
+      for (AccessibilityWindowInfo w : s.getWindows()) {
+        AccessibilityNodeInfo r = w.getRoot();
+        if (r != null && !r.equals(ativa)) rs.add(r);
+      }
+    } catch (Exception ignorado) {
+      // só a janela ativa
+    }
+    return rs;
+  }
+
+  private static void juntar(AccessibilityNodeInfo n, List<AccessibilityNodeInfo> lista, int prof) {
+    if (n == null || prof > 40 || lista.size() > 600) return;
+    if (n.isVisibleToUser()) lista.add(n);
+    for (int i = 0; i < n.getChildCount(); i++) juntar(n.getChild(i), lista, prof + 1);
+  }
+
+  /** Acha um item pelo texto: igual > começa com > contém. Prefere o que dá para tocar. */
+  private static AccessibilityNodeInfo acharPorNome(Controle s, String nome) {
+    String alvo = chave(nome);
+    if (alvo.isEmpty()) return null;
+    AccessibilityNodeInfo melhor = null;
+    double nota = 0;
+    for (AccessibilityNodeInfo raiz : raizes(s)) {
+      List<AccessibilityNodeInfo> todos = new ArrayList<>();
+      juntar(raiz, todos, 0);
+      for (AccessibilityNodeInfo n : todos) {
+        String rot = chave(limpar(n.getText()));
+        String desc = chave(limpar(n.getContentDescription()));
+        double v = 0;
+        for (String r : new String[]{rot, desc}) {
+          if (r.isEmpty()) continue;
+          if (r.equals(alvo)) v = Math.max(v, 3);
+          else if (r.startsWith(alvo)) v = Math.max(v, 2);
+          else if (r.contains(alvo)) v = Math.max(v, 1);
+        }
+        if (v > 0 && (n.isClickable() || n.isEditable())) v += 0.5;
+        if (v > nota) {
+          nota = v;
+          melhor = n;
+        }
+      }
+      if (nota >= 3) break; // achou na janela da frente
+    }
+    return melhor;
+  }
+
+  private static boolean clicar(Controle s, AccessibilityNodeInfo n, boolean segurar) {
+    int acao = segurar ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK;
+    AccessibilityNodeInfo alvo = n;
+    while (alvo != null && !(segurar ? alvo.isLongClickable() : alvo.isClickable())) alvo = alvo.getParent();
+    if (alvo != null && alvo.performAction(acao)) return true;
+    Rect r = new Rect(); // alguns apps só aceitam toque de "dedo"
+    n.getBoundsInScreen(r);
+    Path p = new Path();
+    p.moveTo(r.centerX(), r.centerY());
+    return gesto(s, p, segurar ? 900 : 80);
+  }
+
+  private static AccessibilityNodeInfo primeiroCampo(AccessibilityNodeInfo n) {
+    if (n == null) return null;
+    if (n.isEditable() && n.isVisibleToUser()) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo f = primeiroCampo(n.getChild(i));
+      if (f != null) return f;
+    }
+    return null;
+  }
+
   private static AccessibilityNodeInfo maiorRolavel(AccessibilityNodeInfo n) {
     if (n == null) return null;
     AccessibilityNodeInfo melhor = n.isScrollable() && n.isVisibleToUser() ? n : null;
@@ -200,22 +493,24 @@ public class Controle extends AccessibilityService {
     return (long) r.width() * r.height();
   }
 
-  private static boolean toqueNaTela(Controle s, AccessibilityNodeInfo n, boolean segurar) {
-    Rect r = new Rect();
-    n.getBoundsInScreen(r);
-    Path p = new Path();
-    p.moveTo(r.centerX(), r.centerY());
-    return gesto(s, p, segurar ? 900 : 80);
+  private static int[] tamanhoTela(Controle s) {
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowManager wm = s.getSystemService(WindowManager.class);
+      Rect b = wm.getMaximumWindowMetrics().getBounds();
+      return new int[]{b.width(), b.height()};
+    }
+    DisplayMetrics m = s.getResources().getDisplayMetrics();
+    return new int[]{m.widthPixels, m.heightPixels};
   }
 
   private static boolean arrastar(Controle s, String d) {
-    DisplayMetrics m = s.getResources().getDisplayMetrics();
-    float x = m.widthPixels / 2f, y = m.heightPixels / 2f;
+    int[] tam = tamanhoTela(s);
+    float x = tam[0] / 2f, y = tam[1] / 2f;
     float dx = 0, dy = 0;
-    if (d.startsWith("baixo")) dy = -m.heightPixels * 0.3f;
-    else if (d.startsWith("cima")) dy = m.heightPixels * 0.3f;
-    else if (d.startsWith("direita")) dx = -m.widthPixels * 0.35f;
-    else dx = m.widthPixels * 0.35f;
+    if (d.startsWith("baixo")) dy = -tam[1] * 0.3f;
+    else if (d.startsWith("cima")) dy = tam[1] * 0.3f;
+    else if (d.startsWith("direita")) dx = -tam[0] * 0.35f;
+    else dx = tam[0] * 0.35f;
     Path p = new Path();
     p.moveTo(x - dx, y - dy);
     p.lineTo(x + dx, y + dy);
@@ -227,11 +522,37 @@ public class Controle extends AccessibilityService {
       GestureDescription g = new GestureDescription.Builder()
           .addStroke(new GestureDescription.StrokeDescription(p, 0, duracao)).build();
       boolean ok = s.dispatchGesture(g, null, null);
-      esperar(duracao + 200);
+      esperar(duracao + 150);
       return ok;
     } catch (Exception e) {
       return false;
     }
+  }
+
+  /** Espera a tela parar de mudar (mais rápido que esperar sempre um tempo fixo). */
+  private static void esperarCalma() {
+    long inicio = SystemClock.uptimeMillis();
+    esperar(150);
+    while (SystemClock.uptimeMillis() - inicio < 2500) {
+      if (SystemClock.uptimeMillis() - ultimoEvento > 300) return;
+      esperar(80);
+    }
+  }
+
+  private static String textoTodo(AccessibilityNodeInfo n, int prof) {
+    if (n == null || prof > 3) return "";
+    StringBuilder sb = new StringBuilder(limpar(n.getText())).append(' ').append(limpar(n.getContentDescription()));
+    for (int i = 0; i < n.getChildCount(); i++) sb.append(' ').append(textoTodo(n.getChild(i), prof + 1));
+    return sb.toString();
+  }
+
+  /** "Wi-Fi, Ativado" vira "wifi ativado": sem acento, maiúscula ou pontuação. */
+  static String chave(String s) {
+    return Abridor.normalizar(s).replaceAll("[^a-z0-9 ]", "").replaceAll("\\s+", " ").trim();
+  }
+
+  private static String tirarAspas(String s) {
+    return s.trim().replaceAll("^[\"'“”]+|[\"'“”]+$", "").trim();
   }
 
   private static String nomeApp(Context c, CharSequence pacote) {
