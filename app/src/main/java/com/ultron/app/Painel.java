@@ -51,6 +51,7 @@ public class Painel extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    EraDeUltron.aplicar(this);
     atualizar(true);
   }
 
