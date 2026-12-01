@@ -46,10 +46,13 @@ for arq in glob.glob("app/src/main/java/com/ultron/app/*.java"):
     open(arq, "w", encoding="utf-8").write(s)
 print("ULTRON pronto:", sorted(glob.glob("app/src/main/java/com/ultron/app/*.java")))
 
-# ---------- controle de apps: registra o serviço de Acessibilidade (Controle.java) ----------
+# ---------- controle total do celular (Controle, Ajustes, Notificacoes) ----------
 import os
 manifesto = "app/src/main/AndroidManifest.xml"
 m = open(manifesto, encoding="utf-8").read()
+for perm in ["android.permission.WRITE_SETTINGS", "android.permission.ACCESS_NOTIFICATION_POLICY"]:
+    if perm not in m:
+        m = m.replace("<queries>", '<uses-permission android:name="%s" />\n    <queries>' % perm, 1)
 if ".Controle" not in m:
     m = m.replace("</application>", """    <service
             android:name=".Controle"
@@ -62,22 +65,35 @@ if ".Controle" not in m:
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/controle" />
         </service>
     </application>""", 1)
-    open(manifesto, "w", encoding="utf-8").write(m)
+open(manifesto, "w", encoding="utf-8").write(m)
 os.makedirs("app/src/main/res/xml", exist_ok=True)
 os.makedirs("app/src/main/res/values", exist_ok=True)
 open("app/src/main/res/xml/controle.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
     android:notificationTimeout="100"
     android:description="@string/controle_descricao" />
 """)
 open("app/src/main/res/values/textos_controle.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="controle_descricao">Deixa o ULTRON ler a tela e tocar, digitar e rolar nos apps quando você pedir por voz.</string>
+    <string name="controle_descricao">Deixa o ULTRON ver a tela e tocar, digitar, rolar e mudar configurações quando você pedir por voz.</string>
 </resources>
 """)
-print("Controle de apps registrado no manifesto")
+
+# o AvisoService avisa quando está ligado, para o ULTRON listar, abrir, responder e limpar notificações
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    if "static volatile AvisoService ativo" not in a:
+        a = a.replace("implements TextToSpeech.OnInitListener {\n",
+                      "implements TextToSpeech.OnInitListener {\n  static volatile AvisoService ativo; // usado pelo Notificacoes\n", 1)
+        a = a.replace("  public void onListenerConnected() {\n", "  public void onListenerConnected() {\n    ativo = this;\n", 1)
+        a = a.replace("  private void desligar() {\n", "  private void desligar() {\n    ativo = null;\n", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+        print("AvisoService ligado ao Notificacoes:", a.count("ativo"), "trechos")
+print("Controle total do celular registrado no manifesto")
