@@ -148,6 +148,10 @@ public class Cerebro {
     String orig = fala.trim();
     String t = Abridor.normalizar(orig);
     Matcher m;
+    String era = EraDeUltron.comando(c, orig);
+    if (era != null) return era;
+    String evolucao = Evolucao.comando(c, orig);
+    if (evolucao != null) return evolucao;
     String arquivo = Criador.comando(c, orig);
     if (arquivo != null) return arquivo;
     String gastos = Financas.comando(c, orig);
@@ -231,8 +235,9 @@ public class Cerebro {
   // ---------- o que o Gemini recebe como "quem ele é" ----------
   static String sistema(Context c, boolean comFerramentas) {
     StringBuilder sb = new StringBuilder(PERSONALIDADE);
-    sb.append(" Nível de ironia: ").append(prefs(c).getInt("ironia", 6))
+    sb.append(" Nível de ironia: ").append(EraDeUltron.ativo(c) ? 10 : prefs(c).getInt("ironia", 6))
         .append(" de 10 (0 = totalmente sério e formal; 10 = sarcasmo máximo, mas sempre leal e sem ofender).");
+    sb.append(EraDeUltron.personalidade(c));
     if (comFerramentas) sb.append("\n\n").append(FERRAMENTAS);
     List<String> mem = memoria(c);
     if (!mem.isEmpty()) {
