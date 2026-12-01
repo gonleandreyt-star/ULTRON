@@ -100,6 +100,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   @Override
   protected void onResume() {
     super.onResume();
+    EraDeUltron.aplicar(this);
     if (tela != null) tela.atualizarClima(false);
     Escuta.garantir(this);
     // procura versão nova sozinho (no máximo a cada 6 horas), só mostrando, sem falar
