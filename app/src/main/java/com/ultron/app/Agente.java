@@ -50,15 +50,23 @@ public class Agente {
     }
     List<String> feitos = new ArrayList<>();
     String modelo = escolher(c, mensagens);
+    Controle.tirarImagem(); // descarta print velho de outra conversa
+    boolean imagensOk = true;
     for (int etapa = 0; etapa <= MAX_ETAPAS; etapa++) {
       JSONObject conteudo;
       try {
         conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS, modelo);
       } catch (Falha f) {
-        // o modelo forte tem limite menor: se ele recusar logo no começo, o rápido assume
-        if (etapa > 0 || modelo.equals(RAPIDO) || f.codigo == 401 || f.codigo == 403) throw new Exception(f.getMessage());
-        modelo = RAPIDO;
-        conteudo = chamar(c, chave, contents, exec != null, false, modelo);
+        if (f.codigo == 400 && semImagens(contents)) {
+          // o modelo não aceitou o print: segue só com o texto da tela
+          imagensOk = false;
+          conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS, modelo);
+        } else {
+          // o modelo forte tem limite menor: se ele recusar logo no começo, o rápido assume
+          if (etapa > 0 || modelo.equals(RAPIDO) || f.codigo == 401 || f.codigo == 403) throw new Exception(f.getMessage());
+          modelo = RAPIDO;
+          conteudo = chamar(c, chave, contents, exec != null, false, modelo);
+        }
       }
       if (conteudo == null) break;
       JSONArray partes = conteudo.optJSONArray("parts");
@@ -76,10 +84,32 @@ public class Agente {
         String t = texto(partes);
         return t.isEmpty() ? String.join(" ", feitos) : t;
       }
+      String print = Controle.tirarImagem();
+      if (print != null && imagensOk) {
+        semImagens(contents); // só o print mais novo vai junto: mais rápido e gasta menos
+        respostas.put(new JSONObject().put("inline_data",
+            new JSONObject().put("mime_type", "image/jpeg").put("data", print)));
+      }
       contents.put(conteudo); // devolve com as "assinaturas de pensamento", como o Gemini exige
       contents.put(new JSONObject().put("role", "user").put("parts", respostas));
     }
     return String.join(" ", feitos);
+  }
+
+  /** Tira os prints da conversa. Devolve true se havia algum. */
+  private static boolean semImagens(JSONArray contents) throws Exception {
+    boolean tinha = false;
+    for (int i = 0; i < contents.length(); i++) {
+      JSONArray partes = contents.getJSONObject(i).optJSONArray("parts");
+      if (partes == null) continue;
+      for (int j = partes.length() - 1; j >= 0; j--) {
+        if (partes.getJSONObject(j).has("inline_data")) {
+          partes.remove(j);
+          tinha = true;
+        }
+      }
+    }
+    return tinha;
   }
 
   /** Pedido longo ou que exige raciocínio vai para o modelo forte; o resto, para o rápido. */
@@ -141,15 +171,13 @@ public class Agente {
         }
         // ---------- controle de apps (Controle.java) ----------
         case "ver_tela":
-          return ouPermissao(c, Controle.verTela());
-        case "tocar_na_tela":
-          return ouPermissao(c, Controle.tocar(a.optInt("numero", -1), a.optBoolean("segurar", false)));
-        case "digitar_na_tela":
-          return ouPermissao(c, Controle.digitar(a.optInt("numero", -1), a.optString("texto", "")));
-        case "rolar_tela":
-          return ouPermissao(c, Controle.rolar(a.optString("direcao", "baixo")));
-        case "botao_do_sistema":
-          return ouPermissao(c, Controle.botao(a.optString("botao", "voltar")));
+          return ouPermissao(c, Controle.verTela(true));
+        case "agir_na_tela":
+          return ouPermissao(c, Controle.agir(a.optJSONArray("acoes")));
+        case "ajustar_celular":
+          return Ajustes.ajustar(c, a.optString("configuracao", ""), a.optString("valor", ""));
+        case "notificacoes":
+          return Notificacoes.executar(c, a.optString("acao", "ler"), a.optInt("numero", -1), a.optString("texto", ""));
         default:
           return "ferramenta desconhecida";
       }
@@ -207,26 +235,38 @@ public class Agente {
     f.put(funcao("compartilhar_texto", "Abre a tela de compartilhar com um texto pronto (mensagem, recado, convite) "
         + "para o chefe escolher o app e o contato.", new JSONObject().put("texto", campo("STRING", "o texto pronto")), "texto"));
 
-    // controle de apps: ver a tela e agir dentro de qualquer app
-    f.put(funcao("ver_tela", "Lê a tela atual do celular: o app aberto e os itens numerados ([3] botão \"Enviar\"). "
-        + "Use para fazer algo dentro de um app que não tenha comando pronto: primeiro abra o app com executar_comandos "
-        + "('abre o <app>'), depois veja a tela e vá tocando e digitando pelos números. Cada ação já devolve a tela nova. "
+    // controle total do celular: ver a tela, agir em qualquer app, configurações e notificações
+    f.put(funcao("ver_tela", "Lê a tela atual: o app aberto, os itens numerados ([3] botão \"Enviar\") e um PRINT da tela "
+        + "para você enxergar ícones, fotos e botões sem texto. Use para fazer algo dentro de um app que não tenha comando "
+        + "pronto: abra o app com executar_comandos ('abre o <app>'), veja a tela e depois use agir_na_tela. "
         + "REGRAS: antes de enviar mensagem, publicar, comprar, pagar, transferir, apagar ou confirmar algo que não dá para "
         + "desfazer, pare e pergunte ao chefe, dizendo exatamente o que vai fazer (exceto se ele já pediu isso com todas as "
         + "letras, como 'manda oi pra Maria no WhatsApp'). Nunca digite senhas nem códigos de verificação. "
         + "Se a tela não tiver o que precisa, role ou volte em vez de chutar.",
         new JSONObject().put("motivo", campo("STRING", "o que você procura na tela (opcional)"))));
-    f.put(funcao("tocar_na_tela", "Toca em um item da última tela lida, pelo número.",
-        new JSONObject().put("numero", campo("INTEGER", "o número do item, como aparece entre colchetes"))
-            .put("segurar", campo("BOOLEAN", "true para tocar e segurar (toque longo); normalmente false")), "numero"));
-    f.put(funcao("digitar_na_tela", "Escreve um texto num campo de texto da tela (substitui o que havia nele).",
-        new JSONObject().put("numero", campo("INTEGER", "o número do campo de texto; -1 para o campo que já está selecionado"))
-            .put("texto", campo("STRING", "o texto a escrever")), "numero", "texto"));
-    f.put(funcao("rolar_tela", "Rola a tela para ver mais itens.",
-        new JSONObject().put("direcao", campo("STRING", "baixo, cima, esquerda ou direita")), "direcao"));
-    f.put(funcao("botao_do_sistema", "Usa os botões do Android.",
-        new JSONObject().put("botao", campo("STRING", "voltar, inicio, recentes, notificacoes ou configuracoes_rapidas")),
-        "botao"));
+    f.put(funcao("agir_na_tela", "Faz VÁRIAS ações seguidas na tela numa chamada só (mais rápido) e devolve a tela final. "
+        + "Ações (uma por item): 'tocar Enviar' (pelo nome do botão; prefira o nome) | 'tocar 12' (pelo número da última "
+        + "leitura; números só valem até a tela mudar) | 'segurar <nome ou número>' | 'digitar 5: texto' (no campo 5) | "
+        + "'digitar: texto' (no campo selecionado) | 'enter' (botão de enviar/pesquisar do teclado) | 'ponto X Y' (toca "
+        + "na posição do print, X e Y de 0 a 1000) | 'rolar baixo' / 'rolar cima' / 'rolar esquerda' / 'rolar direita' | "
+        + "'voltar' | 'inicio' | 'recentes' | 'esperar 2' (segundos). Ex.: ['tocar Pesquisar', 'digitar: pizza', 'enter']. "
+        + "Se uma ação falhar, as seguintes não são feitas. Mesmas REGRAS de ver_tela.",
+        new JSONObject().put("acoes", new JSONObject().put("type", "ARRAY")
+            .put("items", new JSONObject().put("type", "STRING")).put("description", "as ações, em ordem (até 10)")),
+        "acoes"));
+    f.put(funcao("ajustar_celular", "Muda configurações do celular: wifi, bluetooth, dados, aviao, localizacao, "
+        + "ponto de acesso, economia de bateria, nfc, modo escuro, lanterna, brilho, nao perturbe, rotacao, tempo de tela.",
+        new JSONObject().put("configuracao", campo("STRING", "qual configuração"))
+            .put("valor", campo("STRING", "ligar, desligar ou alternar; no brilho: número de 0 a 100, aumentar, diminuir, "
+                + "maximo, minimo ou automatico; no tempo de tela: ex. '30 segundos', '2 minutos'")),
+        "configuracao", "valor"));
+    f.put(funcao("notificacoes", "Mexe nas notificações da barra. Use 'ler' primeiro para ver a lista numerada. "
+        + "Ações: ler | abrir (abre o app na notificação) | responder (resposta rápida, ex. WhatsApp) | botao (aperta um "
+        + "botão da notificação, ex. 'Marcar como lida') | limpar (uma) | limpar_todas. Mesmas REGRAS de ver_tela.",
+        new JSONObject().put("acao", campo("STRING", "ler, abrir, responder, botao, limpar ou limpar_todas"))
+            .put("numero", campo("INTEGER", "número da notificação na última lista; -1 se não precisar"))
+            .put("texto", campo("STRING", "texto da resposta ou nome do botão; vazio se não precisar")),
+        "acao"));
     return new JSONArray().put(new JSONObject().put("functionDeclarations", f));
   }
 
