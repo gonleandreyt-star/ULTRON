@@ -367,3 +367,14 @@ if "noCompress 'onnx'" not in g:
     compileOptions {""", 1)
     open("app/build.gradle", "w", encoding="utf-8").write(g)
 print("Gradle com voz própria:", "noCompress 'onnx'" in g)
+
+# ---------- alertas do ambiente e antecipação da rotina ----------
+m = open(manifesto, encoding="utf-8").read()
+for nome in [".Ambiente$Checar", ".Rotina$Aviso"]:
+    if nome not in m:
+        m = m.replace("</application>", """    <receiver
+            android:name="%s"
+            android:exported="false" />
+    </application>""" % nome, 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Ambiente e rotina no manifesto:", m.count(".Ambiente$Checar"), m.count(".Rotina$Aviso"))
