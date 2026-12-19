@@ -62,6 +62,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   private static final int REQ_CAMERA = 10;    // permissão da câmera
   private static final String PRONTO = "Toque no holograma ou diga Ultron";
 
+  // despertador que conversa
+  private boolean despertando = false;
+  private int tentativasDespertar = 0, volumeAlarmeAntes = -1;
+  private android.media.Ringtone toqueAlarme;
   private String idiomaOuvir = "pt-BR"; // o tradutor troca o idioma de ouvir a cada vez
   static volatile boolean aberta = false; // a mente própria não atrapalha quando o chefe está aqui
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -99,6 +103,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       ui.postDelayed(() -> perguntarResposta(getIntent()), 600);
     } else if (chave().isEmpty()) {
       pedirChave();
+    } else if (Despertar.ACAO.equals(getIntent().getAction())) {
+      getIntent().setAction(null);
+      ui.postDelayed(this::despertar, 1200);
     } else if (Proativo.ACAO.equals(getIntent().getAction())) {
       final Intent it = getIntent();
       ui.postDelayed(() -> resumoProativo(it), 900);
@@ -116,6 +123,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     super.onNewIntent(intent);
     if (chamadoDeVoz(intent)) ouvir();
     else if (Proativo.ACAO.equals(intent.getAction())) resumoProativo(intent);
+    else if (Despertar.ACAO.equals(intent.getAction())) {
+      intent.setAction(null);
+      despertar();
+    }
     else if (AvisoService.RESPONDER.equals(intent.getAction())) perguntarResposta(intent);
     else if (intent.hasExtra("pedido")) pedidoDoPainel(intent);
   }
@@ -229,6 +240,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   // ---------- OUVIR ----------
   void ouvir() {
+    if (despertando && toqueAlarme != null) { // tocou no holograma com o alarme tocando: acordou
+      acordou();
+      return;
+    }
     if (escutando && reconhecedor != null) {
       // tocou de novo no holograma: para de ouvir
       escutando = false;
@@ -341,6 +356,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     if (pedido != REQ_VOZ) return;
     setStatus(PRONTO);
     tela.reator.estado(Reator.PARADO);
+    if ((resultado != RESULT_OK || dados == null) && despertando) {
+      ui.postDelayed(this::insistir, 1500);
+      return;
+    }
     if (resultado != RESULT_OK || dados == null) return;
     ArrayList<String> r = dados.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
     if (r != null && !r.isEmpty()) enviar(r.get(0));
@@ -363,6 +382,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     pararFala();
     balao(texto, true, false);
+    if (despertando) {
+      acordou();
+      return;
+    }
     // tradutor ao vivo: cada fala vira a outra língua
     if (Tradutor.ativo && !Tradutor.ehComando(texto)) {
       traduzirVez(texto);
@@ -646,6 +669,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       }
       Escuta.retomar(MainActivity.this);
       tela.reator.estado(Reator.PARADO);
+      if (despertando) {
+        ui.postDelayed(MainActivity.this::insistir, 1500);
+        return;
+      }
       setStatus(erro == SpeechRecognizer.ERROR_NETWORK || erro == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
           ? "Sem internet para ouvir, chefe." : PRONTO);
     }
@@ -827,6 +854,85 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     tela.reator.estado(Reator.FALANDO);
     tts.setLanguage(new Locale("pt", "BR"));
     tts.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+  }
+
+  // ---------- DESPERTADOR QUE CONVERSA ----------
+  private void despertar() {
+    if (Build.VERSION.SDK_INT >= 27) {
+      setShowWhenLocked(true);
+      setTurnScreenOn(true);
+    }
+    Despertar.tocou(this); // marca o de amanhã (ou desliga, se era uma vez só)
+    if (despertando) return;
+    despertando = true;
+    tentativasDespertar = 0;
+    android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am != null) volumeAlarmeAntes = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM);
+    if (ttsPronto) {
+      tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+          .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+    }
+    insistir();
+  }
+
+  /** Mais uma tentativa: volume mais alto e frase mais irônica; na 6ª toca o alarme de verdade. */
+  private void insistir() {
+    if (!despertando) return;
+    tentativasDespertar++;
+    android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am != null) {
+      int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM);
+      am.setStreamVolume(android.media.AudioManager.STREAM_ALARM,
+          Math.min(max, Math.round(max * (0.45f + 0.13f * tentativasDespertar))), 0);
+    }
+    if (tentativasDespertar > 5) {
+      try {
+        android.net.Uri som = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+        toqueAlarme = android.media.RingtoneManager.getRingtone(this, som);
+        if (Build.VERSION.SDK_INT >= 28) toqueAlarme.setLooping(true);
+        toqueAlarme.setAudioAttributes(new android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
+        toqueAlarme.play();
+      } catch (Exception ignorado) {
+        // sem toque
+      }
+      setStatus("Toque no holograma para parar");
+      return;
+    }
+    String frase = Despertar.frase(tentativasDespertar);
+    balao(frase, false, false);
+    ouvirDepois = true;
+    if (ttsPronto) {
+      tela.reator.estado(Reator.FALANDO);
+      tts.setLanguage(new Locale("pt", "BR"));
+      tts.speak(frase, TextToSpeech.QUEUE_FLUSH, null, "despertar");
+    } else {
+      acabouDeFalar();
+    }
+  }
+
+  /** Respondeu (ou tocou no holograma): para tudo, volta o volume e dá o resumo da manhã. */
+  private void acordou() {
+    despertando = false;
+    if (toqueAlarme != null) {
+      toqueAlarme.stop();
+      toqueAlarme = null;
+    }
+    android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am != null && volumeAlarmeAntes >= 0) am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, volumeAlarmeAntes, 0);
+    if (ttsPronto) {
+      tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+          .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+    }
+    String bom = tentativasDespertar > 3 ? "Finalmente. Bom dia, chefe." : "Bom dia, chefe.";
+    if (chave().isEmpty()) {
+      responder(bom);
+      return;
+    }
+    balao(bom + " Montando seu resumo.", false, false);
+    pensar(Proativo.pedido(this, "manha"));
   }
 
   // ---------- TRADUTOR AO VIVO ----------

@@ -38,7 +38,7 @@ public class Cerebro {
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
       + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
-      + "sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "me acorda [todo dia] às <hora> (despertador que conversa) | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
       + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
@@ -189,6 +189,8 @@ public class Cerebro {
     if (agenda != null) return agenda;
     String fantasma = Fantasma.comando(c, orig);
     if (fantasma != null) return fantasma;
+    String despertar = Despertar.comando(c, orig);
+    if (despertar != null) return despertar;
     String missoes = Missao.comando(c, orig);
     if (missoes != null) return missoes;
     String rapido = Rapido.comando(c, orig);

@@ -248,6 +248,7 @@ public class Proativo extends BroadcastReceiver {
         Mente.agendar(c);
         Agenda.reagendar(c);
         Missao.agendarCobranca(c);
+        Despertar.agendar(c);
         // depois de reiniciar, o Android não deixa ligar o microfone sozinho: um toque resolve
         if (Intent.ACTION_BOOT_COMPLETED.equals(acao) && Escuta.ligada(c)) {
           notificar(c, 44, "ULTRON reiniciado", "Toque para eu voltar a ouvir quando você disser Ultron.",
