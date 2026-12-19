@@ -134,6 +134,13 @@ print("Controle total do celular registrado no manifesto")
 # ---------- evolução avançada: antigolpe, voz do dono, autoconserto e demonstração ----------
 if os.path.exists(aviso):
     a = open(aviso, encoding="utf-8").read()
+    if "RespostaAuto.chegou" not in a:
+        # respostas automáticas no jeito do chefe
+        a = a.replace("      if (acao != null) guardar(quem, acao);\n",
+                      "      if (acao != null) guardar(quem, acao);\n"
+                      "      RespostaAuto.chegou(this, sbn, pacote, quem, texto, acao);\n", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Respostas automáticas ligadas ao AvisoService:", a.count("RespostaAuto.chegou"))
     if "Sentinela.analisar" not in a:
         # toda mensagem que chega passa pela sentinela antigolpe
         a = a.replace("    Audios.notar(this, pacote, quem, texto, sbn.getPostTime());\n",
