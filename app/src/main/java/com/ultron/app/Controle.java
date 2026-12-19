@@ -56,12 +56,14 @@ public class Controle extends AccessibilityService {
     super.onServiceConnected();
     ativo = this;
     Lembrador.iniciar(this);
+    Sono.iniciar(this); // percebe quando você dorme (tela apagada à noite)
   }
 
   @Override
   public void onAccessibilityEvent(AccessibilityEvent e) {
     ultimoEvento = SystemClock.uptimeMillis(); // usado para saber quando a tela parou de mudar
     Rotina.evento(this, e); // aprende a que horas você abre cada app
+    Bloqueio.evento(this, e); // fecha app bloqueado por voz
     if (Demonstracao.gravando) Demonstracao.evento(this, e);
     else RespostaAuto.observar(this, e); // aprende o jeito do chefe escrever lendo o WhatsApp aberto
   }

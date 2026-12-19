@@ -38,7 +38,7 @@ public class Cerebro {
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
       + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
-      + "me acorda [todo dia] às <hora> (despertador que conversa) | status (diagnóstico do celular) | liga o PS4 | o PS4 está ligado? | vai chover? | o que você aprendeu da minha rotina | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "me acorda [todo dia] às <hora> (despertador que conversa) | status (diagnóstico do celular) | liga o PS4 | o PS4 está ligado? | me bloqueia do Instagram por 1 hora | tempo de tela hoje | vou dormir | quanto eu dormi | vai chover? | o que você aprendeu da minha rotina | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
       + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
@@ -199,6 +199,8 @@ public class Cerebro {
     if (notificacoes != null) return notificacoes;
     String chamado = Chamado.comando(c, orig);
     if (chamado != null) return chamado;
+    String sono = Sono.comando(c, orig);
+    if (sono != null) return sono;
     String ps4 = Ps4.comando(c, orig);
     if (ps4 != null) return ps4;
     String status = Traje.comando(c, orig);
@@ -229,6 +231,8 @@ public class Cerebro {
     if (auto != null) return auto;
     String porteiro = Porteiro.comando(c, orig);
     if (porteiro != null) return porteiro;
+    String bloqueio = Bloqueio.comando(c, orig);
+    if (bloqueio != null) return bloqueio;
     String era = EraDeUltron.comando(c, orig);
     if (era != null) return era;
     String evolucao = Evolucao.comando(c, orig);
