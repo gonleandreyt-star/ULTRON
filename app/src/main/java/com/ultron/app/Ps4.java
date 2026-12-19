@@ -68,8 +68,8 @@ public class Ps4 {
       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       SystemClock.sleep(1800); // deixa o ULTRON terminar de falar
       c.startActivity(i);
-      // na tela inicial do Remote Play, o botão do console se chama "PS4"
-      boolean tocou = Controle.tocarQuandoAparecer(new String[0], new String[]{"PS4", "PS4 ", "PlayStation 4"}, 15000);
+      // na tela inicial do Remote Play, o botão tem o nome do console: "PS4-364" (ou só "PS4")
+      boolean tocou = Controle.tocarComecando("PS4", 15000);
       long fim = SystemClock.uptimeMillis() + 75000;
       String estado = null;
       while (SystemClock.uptimeMillis() < fim) {

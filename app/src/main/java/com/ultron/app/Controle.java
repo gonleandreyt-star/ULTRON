@@ -712,6 +712,31 @@ public class Controle extends AccessibilityService {
     return false;
   }
 
+  /** Espera aparecer um botão cujo nome COMEÇA com o prefixo (ex.: "PS4" acha "PS4-364") e toca nele. */
+  static boolean tocarComecando(String prefixo, long limiteMs) {
+    String alvo = chave(prefixo).replace(" ", "");
+    long fim = SystemClock.uptimeMillis() + limiteMs;
+    while (SystemClock.uptimeMillis() < fim) {
+      Controle s = ativo;
+      if (s == null) return false;
+      AccessibilityNodeInfo raiz = s.getRootInActiveWindow();
+      if (raiz != null) {
+        List<AccessibilityNodeInfo> todos = new ArrayList<>();
+        juntar(raiz, todos, 0);
+        for (AccessibilityNodeInfo n : todos) {
+          if (!n.isVisibleToUser()) continue;
+          String t = chave(limpar(n.getText())).replace(" ", "");
+          String d = chave(limpar(n.getContentDescription())).replace(" ", "");
+          if ((t.startsWith(alvo) && t.length() <= alvo.length() + 12) || (d.startsWith(alvo) && d.length() <= alvo.length() + 12)) {
+            if (clicar(s, n, false)) return true;
+          }
+        }
+      }
+      esperar(150);
+    }
+    return false;
+  }
+
   private static String textoTodo(AccessibilityNodeInfo n, int prof) {
     if (n == null || prof > 3) return "";
     StringBuilder sb = new StringBuilder(limpar(n.getText())).append(' ').append(limpar(n.getContentDescription()));
