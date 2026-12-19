@@ -65,6 +65,11 @@ public class VozPropria {
     return !quebrou && instalada(c) && prefs(c).getBoolean("vp_ligada", true);
   }
 
+  /** O chefe pediu a voz do Google: pula o ElevenLabs também. */
+  static boolean forcaGoogle(Context c) {
+    return prefs(c).getBoolean("vp_google", false);
+  }
+
   static FiltroVoz.Ajuste ajuste(Context c) {
     SharedPreferences p = prefs(c);
     FiltroVoz.Ajuste a = new FiltroVoz.Ajuste();
@@ -259,7 +264,8 @@ public class VozPropria {
   private static final String U = "^(?:(?:ultron|jarvis)[,\\s]+)?(?:por favor[,\\s]+)?";
   private static final Pattern PROPRIA = Pattern.compile(U + "(?:usa|use|liga|ativa|volta (?:a|pra|para)(?: usar)?)(?: a)?(?: sua)? (?:voz propria|propria voz|sua voz)[.!]*$");
   private static final Pattern OUTRA = Pattern.compile(U + "(?:usa|use|volta (?:a|pra|para)(?: usar)?)(?: a| o)?(?: voz)? (?:do |da )?(elevenlabs|eleven labs|eleven|google)[.!]*$|"
-      + U + "(?:desliga|desativa)(?: a)?(?: sua)? voz propria[.!]*$");
+      + U + "(?:desliga|desativa)(?: a)?(?: sua)? voz propria[.!]*$|"
+      + U + "(?:volta|voltar|usa|use)(?: a| pra| para)?(?: a)? (?:voz (?:padrao|antiga|normal do google|de antes)|voz padrao do google)[.!]*$");
   private static final Pattern AJUSTE = Pattern.compile(U + "(?:(?:fala|fale|deixa|deixe)(?: a voz| sua voz)? )?(?:a )?(?:sua )?(?:voz )?"
       + "(mais|menos|bem mais) (grave|grossa|aguda|fina|robotica|robotico|metalica|metalico|humana|humano|natural|eco|rapido|rapida|devagar|lento|lenta)[.!]*$|"
       + U + "(sem) (eco)[.!]*$");
@@ -279,13 +285,15 @@ public class VozPropria {
     }
     if (PROPRIA.matcher(t).find()) {
       if (!instalada(c)) return "A voz própria ainda não veio nesta versão, chefe. Atualize o app.";
-      p.edit().putBoolean("vp_ligada", true).apply();
+      p.edit().putBoolean("vp_ligada", true).putBoolean("vp_google", false).apply();
       quebrou = false;
       return "Voz própria ligada. Esta é a minha voz de verdade, chefe. Sem Google, sem ElevenLabs, sem internet.";
     }
     if ((m = OUTRA.matcher(t)).find()) {
-      p.edit().putBoolean("vp_ligada", false).apply();
-      return "Certo, chefe. Voltei para a voz emprestada. Quando sentir falta, diga: usa sua voz própria.";
+      boolean google = m.group(1) == null ? !t.contains("propria") : m.group(1).equals("google"); // "voz padrão" = a do Google
+      p.edit().putBoolean("vp_ligada", false).putBoolean("vp_google", google).apply();
+      return google ? "Certo, chefe. Agora falo com a voz do Google. Para voltar, diga: usa sua voz própria, ou usa o ElevenLabs."
+          : "Certo, chefe. Voltei para a voz do ElevenLabs. Quando sentir falta, diga: usa sua voz própria.";
     }
     if (NORMAL.matcher(t).find()) {
       p.edit().remove("vp_tom").remove("vp_robo").remove("vp_eco").remove("vp_vel").apply();

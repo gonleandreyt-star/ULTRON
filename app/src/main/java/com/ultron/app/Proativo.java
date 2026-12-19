@@ -369,10 +369,10 @@ public class Proativo extends BroadcastReceiver {
     UI.post(() -> {
       if (VozPropria.ativa(c)) {
         VozPropria.falar(c, texto, false, terminar, () -> {
-          if (Voz.ativa(c)) Voz.falar(c, texto, terminar, motivo -> falarGoogle(c, texto, terminar));
+          if (Voz.ativa(c) && !VozPropria.forcaGoogle(c)) Voz.falar(c, texto, terminar, motivo -> falarGoogle(c, texto, terminar));
           else falarGoogle(c, texto, terminar);
         });
-      } else if (Voz.ativa(c)) {
+      } else if (Voz.ativa(c) && !VozPropria.forcaGoogle(c)) {
         Voz.falar(c, texto, terminar, motivo -> falarGoogle(c, texto, terminar));
       } else {
         falarGoogle(c, texto, terminar);

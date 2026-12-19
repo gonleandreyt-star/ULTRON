@@ -855,7 +855,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   }
 
   private void falarSemPropria(String texto) {
-    if (!Voz.ativa(this)) {
+    if (!Voz.ativa(this) || VozPropria.forcaGoogle(this)) {
       falarGoogle(texto);
       return;
     }
