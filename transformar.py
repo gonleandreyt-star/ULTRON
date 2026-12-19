@@ -189,3 +189,60 @@ if not os.path.exists(os.path.join(spk, "mfcc.conf")):
         print("Modelo de voz do dono baixado:", os.listdir(spk))
     except Exception as erro:
         print("::warning::Não baixei o modelo de voz do dono (a trava de voz fica desligada):", erro)
+
+# ---------- o porteiro: filtro de ligações ----------
+m = open(manifesto, encoding="utf-8").read()
+for perm in ["android.permission.READ_PHONE_STATE", "android.permission.READ_CALL_LOG", "android.permission.SEND_SMS"]:
+    if perm not in m:
+        m = m.replace("<queries>", '<uses-permission android:name="%s" />\n    <queries>' % perm, 1)
+if ".Porteiro" not in m:
+    m = m.replace("</application>", """    <service
+            android:name=".Porteiro"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".Porteiro$Chamada"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Porteiro registrado no manifesto:", m.count(".Porteiro"))
+
+# ---------- ícone novo: miniatura do holograma da tela (opção A) ----------
+os.makedirs("app/src/main/res/drawable", exist_ok=True)
+os.makedirs("app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
+open("app/src/main/res/drawable/ic_reator.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<group android:translateX="54" android:translateY="54" android:scaleX="0.74" android:scaleY="0.74">
+<path android:pathData="M-46.00,0.00 a46,46 0 1,0 92,0 a46,46 0 1,0 -92,0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="0" android:centerY="0" android:gradientRadius="46" android:startColor="#8CFF3B30" android:endColor="#00FF3B30"/></aapt:attr></path>
+<group android:rotation="-18"><path android:pathData="M-44,0 a44,17 0 1,0 88,0 a44,17 0 1,0 -88,0" android:strokeColor="#FF3B30" android:strokeWidth="2.4" android:fillColor="#00000000"/></group>
+<group android:rotation="48"><path android:pathData="M-40,0 a40,26 0 1,0 80,0 a40,26 0 1,0 -80,0" android:strokeColor="#B3261E" android:strokeWidth="1.5" android:fillColor="#00000000"/></group>
+<group android:rotation="100"><path android:pathData="M-36,0 a36,12 0 1,0 72,0 a36,12 0 1,0 -72,0" android:strokeColor="#CCFF3B30" android:strokeWidth="1.5" android:fillColor="#00000000"/></group>
+<path android:pathData="M40.00,0.00 L41.60,0.00 M39.68,5.01 L41.27,5.21 M38.74,9.95 L40.29,10.35 M37.19,14.72 L38.68,15.31 M35.05,19.27 L36.45,20.04 M32.36,23.51 L33.66,24.45 M29.16,27.38 L30.33,28.48 M25.50,30.82 L26.52,32.05 M21.43,33.77 L22.29,35.12 M17.03,36.19 L17.71,37.64 M12.36,38.04 L12.86,39.56 M7.50,39.29 L7.80,40.86 M2.51,39.92 L2.61,41.52 M-2.51,39.92 L-2.61,41.52 M-7.50,39.29 L-7.80,40.86 M-12.36,38.04 L-12.86,39.56 M-17.03,36.19 L-17.71,37.64 M-21.43,33.77 L-22.29,35.12 M-25.50,30.82 L-26.52,32.05 M-29.16,27.38 L-30.33,28.48 M-32.36,23.51 L-33.66,24.45 M-35.05,19.27 L-36.45,20.04 M-37.19,14.72 L-38.68,15.31 M-38.74,9.95 L-40.29,10.35 M-39.68,5.01 L-41.27,5.21 M-40.00,0.00 L-41.60,0.00 M-39.68,-5.01 L-41.27,-5.21 M-38.74,-9.95 L-40.29,-10.35 M-37.19,-14.72 L-38.68,-15.31 M-35.05,-19.27 L-36.45,-20.04 M-32.36,-23.51 L-33.66,-24.45 M-29.16,-27.38 L-30.33,-28.48 M-25.50,-30.82 L-26.52,-32.05 M-21.43,-33.77 L-22.29,-35.12 M-17.03,-36.19 L-17.71,-37.64 M-12.36,-38.04 L-12.86,-39.56 M-7.50,-39.29 L-7.80,-40.86 M-2.51,-39.92 L-2.61,-41.52 M2.51,-39.92 L2.61,-41.52 M7.50,-39.29 L7.80,-40.86 M12.36,-38.04 L12.86,-39.56 M17.03,-36.19 L17.71,-37.64 M21.43,-33.77 L22.29,-35.12 M25.50,-30.82 L26.52,-32.05 M29.16,-27.38 L30.33,-28.48 M32.36,-23.51 L33.66,-24.45 M35.05,-19.27 L36.45,-20.04 M37.19,-14.72 L38.68,-15.31 M38.74,-9.95 L40.29,-10.35 M39.68,-5.01 L41.27,-5.21" android:strokeColor="#B3FFD0CC" android:strokeWidth="1.6" android:strokeLineCap="round"/>
+<path android:pathData="M-22,-8 A24,24 0 0,1 6,-23" android:strokeColor="#FFD0CC" android:strokeWidth="1.4" android:fillColor="#00000000"/>
+<path android:pathData="M18,14 A24,24 0 0,1 -10,22" android:strokeColor="#FF8A7F" android:strokeWidth="1.4" android:fillColor="#00000000"/>
+<path android:pathData="M-26,10 A28,28 0 0,1 -18,-20" android:strokeColor="#FF3B30" android:strokeWidth="1.2" android:fillColor="#00000000"/>
+<path android:pathData="M-9,-3 A9.5,9.5 0 1,1 -3,9" android:strokeColor="#FF3B30" android:strokeWidth="2.2" android:fillColor="#00000000"/>
+<path android:pathData="M8,-9 A13,13 0 0,1 10,9" android:strokeColor="#FFD0CC" android:strokeWidth="1.3" android:fillColor="#00000000"/>
+<path android:fillColor="#CCFF3B30" android:pathData="M-30,-14 h4 v1.4 h-4 z M22,-18 h5 v1.4 h-5 z M10,26 h4 v1.4 h-4 z M-14,18 h1.4 v4 h-1.4 z M28,6 h1.4 v4 h-1.4 z M-6,-30 h4 v1.4 h-4 z"/>
+<path android:pathData="M-9.00,0.00 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="0" android:centerY="0" android:gradientRadius="9" android:startColor="#FFFFFFFF" android:centerColor="#FFFF3B30" android:endColor="#00FF3B30"/></aapt:attr></path>
+<path android:fillColor="#FFFFFFFF" android:pathData="M-3.50,0.00 a3.5,3.5 0 1,0 7.0,0 a3.5,3.5 0 1,0 -7.0,0"/>
+</group></vector>
+""")
+open("app/src/main/res/drawable/ic_fundo.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:pathData="M0,0 h108 v108 h-108 z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="54" android:centerY="50" android:gradientRadius="67" android:startColor="#FF2B0606" android:centerColor="#FF120202" android:endColor="#FF070101"/></aapt:attr></path></vector>
+""")
+open("app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", "w", encoding="utf-8").write("""<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_fundo" />
+    <foreground android:drawable="@drawable/ic_reator" />
+</adaptive-icon>
+""")
+print("Ícone novo do ULTRON (holograma) gravado")
