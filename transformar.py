@@ -391,3 +391,18 @@ if os.path.exists(escuta):
         e = e.replace("    }, 30000);", "    }, 12000);", 1)
         open(escuta, "w", encoding="utf-8").write(e)
     print("Chamado no modo escuta:", e.count("Chamado.ouviuONome"), e.count("12000"))
+
+# ---------- bloqueio por voz, tempo de tela e modo sono ----------
+m = open(manifesto, encoding="utf-8").read()
+if "PACKAGE_USAGE_STATS" not in m:
+    m = m.replace("<queries>", '<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />\n    <queries>', 1)
+if "android.intent.category.LAUNCHER" not in m.split("<application")[0]:
+    m = m.replace("<queries>", """<queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>""", 1)
+if ".Sono$Checar" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Sono$Checar"
+            android:exported="false" />
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Bloqueio e sono no manifesto:", m.count("PACKAGE_USAGE_STATS"), m.count(".Sono$Checar"))
