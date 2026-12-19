@@ -406,3 +406,41 @@ if ".Sono$Checar" not in m:
     </application>""", 1)
 open(manifesto, "w", encoding="utf-8").write(m)
 print("Bloqueio e sono no manifesto:", m.count("PACKAGE_USAGE_STATS"), m.count(".Sono$Checar"))
+
+# ---------- capacete: HUD ao vivo pela câmera ----------
+m = open(manifesto, encoding="utf-8").read()
+if ".Capacete" not in m:
+    m = m.replace("</application>", """    <activity
+            android:name=".Capacete"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Capacete no manifesto:", m.count(".Capacete"))
+
+# ---------- ouvidos de sentinela: o modo escuta passa o áudio também para o classificador de sons (YAMNet) ----------
+escuta = "app/src/main/java/com/ultron/app/Escuta.java"
+if os.path.exists(escuta):
+    e = open(escuta, encoding="utf-8").read()
+    e = e.replace("private SpeechService escuta;", "private OuvidoDuplo escuta;", 1)
+    e = e.replace("new SpeechService(VozDono.reconhecedor(this, modelo, GRAMATICA), 16000.0f)",
+                  "new OuvidoDuplo(VozDono.reconhecedor(this, modelo, GRAMATICA), 16000.0f, this)", 1)
+    open(escuta, "w", encoding="utf-8").write(e)
+    print("Ouvido duplo no modo escuta:", e.count("new OuvidoDuplo("))
+g = open("app/build.gradle", encoding="utf-8").read()
+if "tasks-audio" not in g:
+    g = g.replace("implementation 'com.alphacephei:vosk-android:0.3.47@aar'",
+                  "implementation 'com.alphacephei:vosk-android:0.3.47@aar'\n        implementation 'com.google.mediapipe:tasks-audio:0.10.14'", 1)
+if "noCompress 'onnx'" in g and "'tflite'" not in g:
+    g = g.replace("noCompress 'onnx'", "noCompress 'onnx', 'tflite'", 1)
+open("app/build.gradle", "w", encoding="utf-8").write(g)
+print("Classificador de sons no gradle:", g.count("tasks-audio"), g.count("'tflite'"))
+try:
+    os.makedirs("app/src/main/assets", exist_ok=True)
+    if not os.path.exists("app/src/main/assets/yamnet.tflite"):
+        dados = baixar("https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite")
+        open("app/src/main/assets/yamnet.tflite", "wb").write(dados)
+    print("Modelo de sons:", os.path.getsize("app/src/main/assets/yamnet.tflite") // 1024, "KB")
+except Exception as e:
+    print("::warning::Não baixei o modelo de sons (os ouvidos de sentinela ficam desligados):", e)
