@@ -40,6 +40,9 @@ public class VozDono {
       + "(qualquer (um|pessoa) pode (te )?chamar|obedece qualquer (voz|um|pessoa)"
       + "|(desliga|desligue|desativa|desative) (a )?(voz do dono|trava de voz|protecao de voz))[.!]*$");
   private static final Pattern ESQUECER = Pattern.compile(U + "(esquece|esqueca|apaga|apague) (a )?minha voz[.!]*$");
+  private static final Pattern SENSIBILIDADE = Pattern.compile(U + "(?:deixa |deixe )?(?:a )?(?:trava (?:de|da) voz|exigencia|protecao de voz)"
+      + " (?:mais |menos )?(leve|fraca|facil|rigorosa|forte|dificil|exigente)[.!]*$|" + U
+      + "(?:muda |mude |coloca |coloque |poe )?(?:a )?exigencia (?:para |pra |de |em )?(\\d{2})(?: por cento|%)?[.!]*$");
   private static final Pattern STATUS = Pattern.compile(
       "\\b(como (esta|ta) a (voz do dono|trava de voz)|voce (reconhece|conhece) minha voz)\\b");
 
@@ -174,7 +177,8 @@ public class VozDono {
       float[] x = ler(s);
       if (x != null && x.length == centro.length) pior = Math.min(pior, cosseno(x, centro));
     }
-    float limite = (float) Math.max(0.3, Math.min(0.8, pior - 0.1));
+    // folga maior: no dia a dia você chama de longe, com barulho, e a voz bate menos que no treino
+    float limite = (float) Math.max(0.3, Math.min(0.75, pior - 0.18));
     p.edit().putString("voz_centro", texto(centro)).putFloat("voz_limite", limite).putBoolean("voz_dono", true)
         .remove("voz_amostras").apply();
     Proativo.dizer(c, "Pronto, chefe. Agora eu só acordo com a sua voz. Os outros podem gritar à vontade.", () -> { });
@@ -192,6 +196,21 @@ public class VozDono {
       return String.format(Locale.ROOT, "Só obedeço a sua voz, chefe. Exigência de %d%%; a última voz que me chamou "
           + "bateu %d%%. Último sinal: %s.", Math.round(prefs(c).getFloat("voz_limite", 0.5f) * 100),
           Math.round(prefs(c).getFloat("voz_ultima", 0f) * 100), prefs(c).getString("voz_debug", "nada"));
+    }
+    java.util.regex.Matcher ms = SENSIBILIDADE.matcher(t);
+    if (ms.find()) {
+      float atual = prefs(c).getFloat("voz_limite", 0.5f);
+      float novo;
+      if (ms.group(2) != null) novo = Integer.parseInt(ms.group(2)) / 100f;
+      else {
+        boolean leve = ms.group(1).matches("leve|fraca|facil") ^ t.contains("menos ");
+        novo = atual + (leve ? -0.07f : 0.07f);
+      }
+      novo = Math.max(0.3f, Math.min(0.85f, novo));
+      prefs(c).edit().putFloat("voz_limite", novo).apply();
+      return String.format(Locale.ROOT, "Exigência da trava de voz agora em %d%%, chefe. A última voz que me chamou bateu %d%%. %s",
+          Math.round(novo * 100), Math.round(prefs(c).getFloat("voz_ultima", 0f) * 100),
+          novo <= 0.4f ? "Mais leve que isso, qualquer um me chama." : "");
     }
     if (ESQUECER.matcher(t).find()) {
       prefs(c).edit().remove("voz_centro").remove("voz_amostras").putBoolean("voz_dono", false).putInt("voz_treino", 0).apply();

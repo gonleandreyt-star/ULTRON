@@ -35,6 +35,7 @@ public class VozPropria {
   private static final String PASTA = "voz-propria";
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static final ExecutorService FILA = Executors.newSingleThreadExecutor();
+  private static final ExecutorService PREPARO = Executors.newSingleThreadExecutor();
   private static OfflineTts motor;
   private static int taxa = 22050;
   private static volatile boolean quebrou = false;
@@ -145,18 +146,34 @@ public class VozPropria {
       }
       AudioTrack t = null;
       long escritos = 0;
-      try {
-        for (String frase : frases(texto)) {
-          if (meu != pedido) break;
-          float[] s;
-          synchronized (VozPropria.class) {
-            s = motor.generate(frase, 0, FiltroVoz.velocidadeMotor(a));
+      // quem prepara a próxima frase trabalha ENQUANTO a anterior toca: sem engasgo entre as frases
+      final java.util.concurrent.LinkedBlockingQueue<short[]> pronto = new java.util.concurrent.LinkedBlockingQueue<>();
+      final short[] FIM = new short[0];
+      PREPARO.execute(() -> {
+        try {
+          for (String frase : frases(texto)) {
+            if (meu != pedido) break;
+            float[] s;
+            synchronized (VozPropria.class) {
+              s = motor.generate(frase, 0, FiltroVoz.velocidadeMotor(a));
+            }
+            if (s == null || s.length == 0) continue;
+            s = FiltroVoz.aplicar(s, taxa, a);
+            suavizar(s, taxa);
+            short[] pcm = new short[s.length];
+            for (int i = 0; i < s.length; i++) pcm[i] = (short) Math.max(-32768, Math.min(32767, Math.round(s[i] * 32767f)));
+            pronto.offer(pcm);
           }
-          if (s == null || s.length == 0) continue;
-          s = FiltroVoz.aplicar(s, taxa, a);
-          short[] pcm = new short[s.length];
-          for (int i = 0; i < s.length; i++) pcm[i] = (short) Math.max(-32768, Math.min(32767, Math.round(s[i] * 32767f)));
-          if (meu != pedido) break;
+        } catch (Throwable e) {
+          motivo = e.getClass().getSimpleName() + ": " + e.getMessage();
+        } finally {
+          pronto.offer(FIM);
+        }
+      });
+      try {
+        while (meu == pedido) {
+          short[] pcm = pronto.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+          if (pcm == null || pcm == FIM) break;
           if (t == null) {
             t = novaTrilha(alarme);
             trilha = t;
@@ -212,9 +229,19 @@ public class VozPropria {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(new AudioFormat.Builder().setSampleRate(taxa)
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-        .setBufferSizeInBytes(Math.max(min * 4, taxa)) // ~0,5 s de folga
+        .setBufferSizeInBytes(Math.max(min * 8, taxa * 3)) // ~1,5 s de folga: o celular pode respirar
         .setTransferMode(AudioTrack.MODE_STREAM)
         .build();
+  }
+
+  /** Entrada e saída suaves de 12 ms em cada pedaço: sem estalo na emenda das frases. */
+  static void suavizar(float[] s, int sr) {
+    int n = Math.min(s.length / 2, sr * 12 / 1000);
+    for (int i = 0; i < n; i++) {
+      float g = i / (float) n;
+      s[i] *= g;
+      s[s.length - 1 - i] *= g;
+    }
   }
 
   /** Corta no meio (quando você interrompe). */
