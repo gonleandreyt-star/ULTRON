@@ -215,6 +215,27 @@ if ".Porteiro" not in m:
 open(manifesto, "w", encoding="utf-8").write(m)
 print("Porteiro registrado no manifesto:", m.count(".Porteiro"))
 
+# ---------- agenda: avisos dos compromissos ----------
+m = open(manifesto, encoding="utf-8").read()
+if ".Agenda$Alarme" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Agenda$Alarme"
+            android:exported="false" />
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Agenda registrada no manifesto:", m.count(".Agenda$Alarme"))
+
+# ---------- modo fantasma e modo missão ----------
+m = open(manifesto, encoding="utf-8").read()
+for nome in [".Fantasma$Fim", ".Missao$Cobranca"]:
+    if nome not in m:
+        m = m.replace("</application>", """    <receiver
+            android:name="%s"
+            android:exported="false" />
+    </application>""" % nome, 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Fantasma e missão no manifesto:", m.count(".Fantasma$Fim"), m.count(".Missao$Cobranca"))
+
 # ---------- ícone novo: miniatura do holograma da tela (opção A) ----------
 os.makedirs("app/src/main/res/drawable", exist_ok=True)
 os.makedirs("app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
