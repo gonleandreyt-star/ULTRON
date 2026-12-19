@@ -34,6 +34,8 @@ public class Cerebro {
       + "quais as notícias de hoje | notícias sobre <tema> | responde para <nome> dizendo <texto> | quem mandou mensagem | "
       + "o que eu perdi | resumo do banco | fica de olho em <assunto> | lembra que <fato sobre o chefe> | "
       + "manda pra <contato> dizendo <texto> (WhatsApp em 2 segundos; para SMS: manda sms pra <contato> dizendo <texto>) | "
+      + "aprende isso (grava o chefe fazendo uma tarefa) | quais rotinas você sabe | <nome da rotina> | "
+      + "teve algum golpe hoje | por que você travou | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
       + "Se o chefe quiser que você olhe algo pela câmera, diga para ele falar 'o que é isso' com a câmera apontada. "
@@ -173,8 +175,16 @@ public class Cerebro {
     String orig = fala.trim();
     String t = Abridor.normalizar(orig);
     Matcher m;
+    String rotina = Demonstracao.comando(c, orig);
+    if (rotina != null) return rotina;
     String rapido = Rapido.comando(c, orig);
     if (rapido != null) return rapido;
+    String voz = VozDono.comando(c, orig);
+    if (voz != null) return voz;
+    String golpe = Sentinela.comando(c, orig);
+    if (golpe != null) return golpe;
+    String conserto = Autoconserto.comando(c, orig);
+    if (conserto != null) return conserto;
     String era = EraDeUltron.comando(c, orig);
     if (era != null) return era;
     String evolucao = Evolucao.comando(c, orig);
