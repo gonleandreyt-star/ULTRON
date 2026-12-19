@@ -38,7 +38,7 @@ public class Cerebro {
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
       + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
-      + "me acorda [todo dia] às <hora> (despertador que conversa) | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "me acorda [todo dia] às <hora> (despertador que conversa) | status (diagnóstico do celular) | liga o PS4 | o PS4 está ligado? | vai chover? | o que você aprendeu da minha rotina | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
       + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
@@ -126,6 +126,8 @@ public class Cerebro {
     if (agora != null) return agora;
     String missao = Missao.pedido(c, fala);
     if (missao != null) return missao;
+    String simulacao = Simulacao.pedido(c, fala);
+    if (simulacao != null) return simulacao;
     String pergunta = Pergunta.pedido(c, fala);
     if (pergunta != null) return pergunta;
     String t = Abridor.normalizar(fala.trim());
@@ -193,6 +195,16 @@ public class Cerebro {
     if (fantasma != null) return fantasma;
     String despertar = Despertar.comando(c, orig);
     if (despertar != null) return despertar;
+    String ps4 = Ps4.comando(c, orig);
+    if (ps4 != null) return ps4;
+    String status = Traje.comando(c, orig);
+    if (status != null) return status;
+    String grafico = Simulacao.comando(c, orig);
+    if (grafico != null) return grafico;
+    String ambiente = Ambiente.comando(c, orig);
+    if (ambiente != null) return ambiente;
+    String rotinaAprendida = Rotina.comando(c, orig);
+    if (rotinaAprendida != null) return rotinaAprendida;
     String vozPropria = VozPropria.comando(c, orig);
     if (vozPropria != null) return vozPropria;
     String esquecimento = Lembrador.comando(c, orig);

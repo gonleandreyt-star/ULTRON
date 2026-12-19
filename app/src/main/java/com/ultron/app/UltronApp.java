@@ -10,5 +10,7 @@ public class UltronApp extends Application {
     Autoconserto.instalar(this);
     Lembrador.iniciar(this); // detector de esquecimento: observa a saída do Wi-Fi de casa
     Pergunta.agendar(this);
+    Ambiente.agendar(this);
+    Rotina.agendar(this);
   }
 }

@@ -145,6 +145,7 @@ public class Lembrador {
           wifiAtual = null;
           String casa = prefs(c).getString("lemb_casa", "");
           if (antes == null || casa.isEmpty() || !antes.equals(casa)) return;
+          Rotina.saiu(c); // aprende a que horas você costuma sair
           saiuDeCasa(c);
         }
       });
@@ -162,6 +163,11 @@ public class Lembrador {
     faltando.removeAll(conjunto(c, "lemb_conectados"));
     if (faltando.isEmpty()) return;
     avisar(c, "Chefe, saindo de casa sem o " + String.join(" e o ", faltando) + "? Não está conectado.");
+  }
+
+  /** Está vigiando algum aparelho? */
+  static boolean vigiando(Context c) {
+    return !conjunto(c, "lemb_itens").isEmpty();
   }
 
   private static boolean emCasa(Context c) {

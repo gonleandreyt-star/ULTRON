@@ -184,6 +184,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   private void balao(String texto, boolean doUsuario, boolean erro) {
     tela.balao(texto, doUsuario, erro);
+    Grafico.Dados g = Grafico.pendente; // status do traje ou simulação: painel embaixo da fala
+    if (!doUsuario && g != null) {
+      Grafico.pendente = null;
+      tela.mostrarExtra(new Grafico(this, g));
+    }
   }
 
   private void setStatus(String t) {

@@ -25,6 +25,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -62,6 +63,7 @@ public class Tela {
   private final MainActivity a;
   private final TextView status, fala, voce, nome, hora, data, energia;
   private final ScrollView rolagem;
+  private final FrameLayout extra; // painéis de dados (status, gráficos) embaixo da fala
   private final Handler ui = new Handler(Looper.getMainLooper());
   private long climaEm = 0;
   private String clima = "";
@@ -157,6 +159,10 @@ public class Tela {
     fala.setPadding(dp(8), 0, dp(8), 0);
     fala.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     legenda.addView(fala, new LinearLayout.LayoutParams(-1, -2));
+    extra = new FrameLayout(a);
+    LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(-1, -2);
+    le.topMargin = dp(14);
+    legenda.addView(extra, le);
     rolagem.addView(legenda);
     LinearLayout.LayoutParams lf = new LinearLayout.LayoutParams(-1, 0, 2.2f);
     lf.topMargin = dp(18);
@@ -211,8 +217,17 @@ public class Tela {
   }
 
   // ---------- usado pela tela principal ----------
+  /** Mostra um painel (gráfico, status) embaixo da fala até a próxima pergunta. */
+  void mostrarExtra(View v) {
+    extra.removeAllViews();
+    extra.addView(v, new FrameLayout.LayoutParams(-1, -2));
+    v.setAlpha(0f);
+    v.animate().alpha(1f).setDuration(400).start();
+  }
+
   void balao(String texto, boolean usuario, boolean erro) {
     if (usuario) {
+      extra.removeAllViews();
       voce.setText("› " + texto);
       falaCheia = "";
       falaLetras = 0;
@@ -233,6 +248,7 @@ public class Tela {
   }
 
   void limpar() {
+    extra.removeAllViews();
     voce.setText("");
     falaCheia = "";
     falaLetras = 0;
