@@ -234,7 +234,13 @@ public class Mente extends JobService {
   }
 
   // ---------- as mãos da mente (sem a tela do app aberta) ----------
+  private static final Pattern PROTEGIDO = Pattern.compile("\\b(desliga|desligue|desativa|desative)\\w* (o |a )?"
+      + "(antigolpe|anti golpe|sentinela|voz do dono|trava de voz|autoconserto|protecao)|\\bminha voz\\b|"
+      + "\\bqualquer (um|pessoa) pode\\b|\\bse conserta\\b");
+
   private static String executar(Context c, String cmd) {
+    if (Demonstracao.ehRotina(c, cmd) || PROTEGIDO.matcher(Abridor.normalizar(cmd)).find())
+      return "BLOQUEADO: rotinas gravadas e as proteções do chefe só mudam quando ele manda.";
     if (Informacoes.reconhece(cmd)) return Informacoes.responder(c, cmd); // clima e notícias: internet, fora da tela
     if (Localizacao.reconhece(c, cmd)) return "sozinho você não usa a localização";
     final String[] r = new String[1];
