@@ -8,5 +8,7 @@ public class UltronApp extends Application {
   public void onCreate() {
     super.onCreate();
     Autoconserto.instalar(this);
+    Lembrador.iniciar(this); // detector de esquecimento: observa a saída do Wi-Fi de casa
+    Pergunta.agendar(this);
   }
 }

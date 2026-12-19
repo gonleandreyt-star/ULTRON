@@ -106,6 +106,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     } else if (Despertar.ACAO.equals(getIntent().getAction())) {
       getIntent().setAction(null);
       ui.postDelayed(this::despertar, 1200);
+    } else if (Pergunta.ACAO.equals(getIntent().getAction())) {
+      getIntent().setAction(null);
+      ui.postDelayed(this::perguntaDoDia, 1000);
     } else if (Proativo.ACAO.equals(getIntent().getAction())) {
       final Intent it = getIntent();
       ui.postDelayed(() -> resumoProativo(it), 900);
@@ -126,6 +129,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     else if (Despertar.ACAO.equals(intent.getAction())) {
       intent.setAction(null);
       despertar();
+    }
+    else if (Pergunta.ACAO.equals(intent.getAction())) {
+      intent.setAction(null);
+      perguntaDoDia();
     }
     else if (AvisoService.RESPONDER.equals(intent.getAction())) perguntarResposta(intent);
     else if (intent.hasExtra("pedido")) pedidoDoPainel(intent);
@@ -857,6 +864,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   }
 
   // ---------- DESPERTADOR QUE CONVERSA ----------
+  /** Tocou na notificação da pergunta do dia: pergunta em voz alta e já fica ouvindo a resposta. */
+  private void perguntaDoDia() {
+    String q = Pergunta.pendente(this);
+    if (q == null) q = Pergunta.fazer(this);
+    ouvirDepois = true;
+    responder(q);
+  }
+
   private void despertar() {
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true);

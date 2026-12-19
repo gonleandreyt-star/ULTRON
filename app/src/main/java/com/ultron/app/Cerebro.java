@@ -38,7 +38,7 @@ public class Cerebro {
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
       + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
-      + "me acorda [todo dia] às <hora> (despertador que conversa) | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "me acorda [todo dia] às <hora> (despertador que conversa) | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
       + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
@@ -126,6 +126,8 @@ public class Cerebro {
     if (agora != null) return agora;
     String missao = Missao.pedido(c, fala);
     if (missao != null) return missao;
+    String pergunta = Pergunta.pedido(c, fala);
+    if (pergunta != null) return pergunta;
     String t = Abridor.normalizar(fala.trim());
     if (CRIAR.matcher(t).find() || APAGAR.matcher(t).find()) return null;
     Matcher m = RODAR.matcher(t);
@@ -191,6 +193,10 @@ public class Cerebro {
     if (fantasma != null) return fantasma;
     String despertar = Despertar.comando(c, orig);
     if (despertar != null) return despertar;
+    String esquecimento = Lembrador.comando(c, orig);
+    if (esquecimento != null) return esquecimento;
+    String perguntaDia = Pergunta.comando(c, orig);
+    if (perguntaDia != null) return perguntaDia;
     String missoes = Missao.comando(c, orig);
     if (missoes != null) return missoes;
     String rapido = Rapido.comando(c, orig);
