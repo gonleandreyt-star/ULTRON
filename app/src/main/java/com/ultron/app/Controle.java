@@ -55,6 +55,7 @@ public class Controle extends AccessibilityService {
   protected void onServiceConnected() {
     super.onServiceConnected();
     ativo = this;
+    Lembrador.iniciar(this);
   }
 
   @Override
