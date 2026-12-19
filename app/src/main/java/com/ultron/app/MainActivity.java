@@ -128,6 +128,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     Proativo.agendar(this);
     Mente.agendar(this);
     aberta = true;
+    // autoconserto: se eu travei da última vez, conto e já começo a me consertar
+    ui.postDelayed(() -> {
+      if (ocupado || isFinishing()) return;
+      String conserto = Autoconserto.verificar(this);
+      if (conserto != null) responder(conserto);
+    }, 2500);
     // procura versão nova sozinho (no máximo a cada 6 horas), só mostrando, sem falar
     ui.postDelayed(() -> Atualizador.verificar(this, false, t -> balao(t, false, false)), 5000);
   }
