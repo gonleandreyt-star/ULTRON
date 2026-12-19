@@ -61,6 +61,7 @@ public class Controle extends AccessibilityService {
   public void onAccessibilityEvent(AccessibilityEvent e) {
     ultimoEvento = SystemClock.uptimeMillis(); // usado para saber quando a tela parou de mudar
     if (Demonstracao.gravando) Demonstracao.evento(this, e);
+    else RespostaAuto.observar(this, e); // aprende o jeito do chefe escrever lendo o WhatsApp aberto
   }
 
   @Override

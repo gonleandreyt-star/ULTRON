@@ -35,7 +35,8 @@ public class Cerebro {
       + "o que eu perdi | resumo do banco | fica de olho em <assunto> | lembra que <fato sobre o chefe> | "
       + "manda pra <contato> dizendo <texto> (WhatsApp em 2 segundos; para SMS: manda sms pra <contato> dizendo <texto>) | "
       + "aprende isso (grava o chefe fazendo uma tarefa) | quais rotinas você sabe | <nome da rotina> | "
-      + "teve algum golpe hoje | por que você travou | "
+      + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
+      + "não responde <pessoa> sozinho | o que você respondeu sozinho | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
       + "Se o chefe quiser que você olhe algo pela câmera, diga para ele falar 'o que é isso' com a câmera apontada. "
@@ -185,6 +186,8 @@ public class Cerebro {
     if (golpe != null) return golpe;
     String conserto = Autoconserto.comando(c, orig);
     if (conserto != null) return conserto;
+    String auto = RespostaAuto.comando(c, orig);
+    if (auto != null) return auto;
     String era = EraDeUltron.comando(c, orig);
     if (era != null) return era;
     String evolucao = Evolucao.comando(c, orig);
