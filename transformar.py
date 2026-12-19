@@ -130,3 +130,55 @@ if os.path.exists(aviso):
     open(aviso, "w", encoding="utf-8").write(a)
     print("AvisoService ligado ao Notificacoes e ao Audios:", a.count("ativo"), a.count("Audios.notar"))
 print("Controle total do celular registrado no manifesto")
+
+# ---------- evolução avançada: antigolpe, voz do dono, autoconserto e demonstração ----------
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    if "Sentinela.analisar" not in a:
+        # toda mensagem que chega passa pela sentinela antigolpe
+        a = a.replace("    Audios.notar(this, pacote, quem, texto, sbn.getPostTime());\n",
+                      "    Audios.notar(this, pacote, quem, texto, sbn.getPostTime());\n"
+                      "    Sentinela.analisar(this, pacote, quem, texto);\n", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Sentinela antigolpe ligada:", a.count("Sentinela.analisar"))
+
+escuta = "app/src/main/java/com/ultron/app/Escuta.java"
+if os.path.exists(escuta):
+    e = open(escuta, encoding="utf-8").read()
+    if "VozDono" not in e:
+        # só acorda com a voz do dono (impressão de voz do Vosk)
+        e = e.replace("new Recognizer(modelo, 16000.0f, GRAMATICA)", "VozDono.reconhecedor(this, modelo, GRAMATICA)", 1)
+        e = e.replace("""      if (t.contains(p)) {
+        acordar();
+        return;
+      }""", """      if (t.contains(p)) {
+        if (VozDono.permite(this, json)) acordar();
+        return;
+      }""", 1)
+        open(escuta, "w", encoding="utf-8").write(e)
+    print("Voz do dono no modo escuta:", e.count("VozDono"))
+
+m = open(manifesto, encoding="utf-8").read()
+if ".UltronApp" not in m:
+    # caixa-preta do autoconserto: começa antes de tudo
+    m = m.replace('android:label="ULTRON"', 'android:name=".UltronApp"\n        android:label="ULTRON"', 1)
+if "android.intent.category.HOME" not in m.split("<application")[0]:
+    # a demonstração precisa saber qual é a tela inicial para não gravar os toques nela
+    m = m.replace("<queries>", """<queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Autoconserto e demonstração no manifesto:", m.count(".UltronApp"))
+
+# modelo de impressão de voz (Vosk speaker model): fica em assets/modelo-spk
+spk = "app/src/main/assets/modelo-spk"
+if not os.path.exists(os.path.join(spk, "mfcc.conf")):
+    try:
+        import urllib.request, zipfile, io, shutil
+        dados = urllib.request.urlopen("https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip", timeout=120).read()
+        zipfile.ZipFile(io.BytesIO(dados)).extractall("spk_tmp")
+        os.makedirs("app/src/main/assets", exist_ok=True)
+        shutil.rmtree(spk, ignore_errors=True)
+        shutil.move("spk_tmp/vosk-model-spk-0.4", spk)
+        print("Modelo de voz do dono baixado:", os.listdir(spk))
+    except Exception as erro:
+        print("::warning::Não baixei o modelo de voz do dono (a trava de voz fica desligada):", erro)
