@@ -576,6 +576,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   // ---------- OUVIR SEM JANELA ----------
   /** Usa o reconhecimento do Google por dentro, sem abrir a janela. Devolve false para usar a janela. */
+  private boolean tentarOffline = false; // a internet falhou: a próxima escuta usa o reconhecimento sem internet
+
   private boolean ouvirSemJanela() {
     if (semJanelaFalhou || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
       return false;
@@ -591,6 +593,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, idiomaOuvir);
       i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
       i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+      if (tentarOffline) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
       Escuta.pausar(this);
       escutando = true;
       ouvidoPronto = false;
@@ -675,6 +678,16 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       if (!escutando) return;
       boolean nuncaOuviu = !ouvidoPronto;
       escutando = false;
+      boolean semRede = erro == SpeechRecognizer.ERROR_NETWORK || erro == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+          || erro == SpeechRecognizer.ERROR_SERVER;
+      if (semRede && !tentarOffline && !despertando) {
+        // a internet do Google falhou: tenta de novo na hora, ouvindo sem internet
+        tentarOffline = true;
+        setStatus("Rede lenta. Ouvindo sem internet…");
+        ui.postDelayed(MainActivity.this::ouvir, 200);
+        return;
+      }
+      tentarOffline = false;
       if (nuncaOuviu && erro != SpeechRecognizer.ERROR_NO_MATCH && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
           && erro != SpeechRecognizer.ERROR_NETWORK && erro != SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
         falhouSemJanela();
@@ -687,12 +700,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         return;
       }
       setStatus(erro == SpeechRecognizer.ERROR_NETWORK || erro == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
-          ? "Sem internet para ouvir, chefe." : PRONTO);
+          ? "Sem internet para ouvir. Toque e tente de novo." : PRONTO);
     }
 
     @Override
     public void onResults(Bundle b) {
       escutando = false;
+      tentarOffline = false;
       Escuta.retomar(MainActivity.this);
       tela.reator.estado(Reator.PARADO);
       setStatus(PRONTO);

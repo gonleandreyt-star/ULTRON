@@ -94,7 +94,12 @@ public class Bloqueio {
     if ((m = BLOQUEAR.matcher(t)).find()) {
       String alvo = m.group(1).trim();
       String p = acharApp(c, alvo);
-      if (p == null) return null; // pode ser outro comando ("bloqueia o último número")
+      if (p == null) {
+        // com tempo junto ("por 1 hora") é com certeza um app: avisa em vez de deixar o cérebro improvisar
+        if (m.group(2) != null || t.contains("ate amanha") || t.contains("resto do dia"))
+          return "Não achei o app " + alvo + " instalado, chefe. Fale o nome do jeito que aparece na tela inicial.";
+        return null; // pode ser outro comando ("bloqueia o último número")
+      }
       if (p.equals(c.getPackageName())) return "Bloquear a mim mesmo? Engraçado, chefe.";
       long ate = calcularFim(t, m.group(2), m.group(3));
       if (!Controle.ligado()) return Controle.pedirPermissao(c);
@@ -234,14 +239,15 @@ public class Bloqueio {
   // ---------- utilidades ----------
   /** Acha o pacote de um app instalado pelo nome falado ("insta" acha o Instagram). */
   static String acharApp(Context c, String falado) {
-    String alvo = Controle.chave(falado).replaceAll("^(o|a|do|da|app|aplicativo) ", "").trim();
+    // sem espaços: "tik tok" acha o TikTok, "you tube" acha o YouTube
+    String alvo = Controle.chave(falado).replaceAll("^(o|a|do|da|app|aplicativo) ", "").replace(" ", "").trim();
     if (alvo.isEmpty()) return null;
     PackageManager pm = c.getPackageManager();
     String melhor = null;
     int nota = 0;
     for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
       String p = r.activityInfo.packageName;
-      String nome = Controle.chave(r.loadLabel(pm).toString());
+      String nome = Controle.chave(r.loadLabel(pm).toString()).replace(" ", "");
       int n = nome.equals(alvo) ? 3 : nome.startsWith(alvo) || alvo.startsWith(nome) ? 2 : nome.contains(alvo) ? 1 : 0;
       if (n > nota) {
         nota = n;

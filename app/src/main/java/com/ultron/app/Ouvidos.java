@@ -4,15 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 
-import com.google.mediapipe.tasks.audio.audioclassifier.AudioClassifier;
-import com.google.mediapipe.tasks.audio.audioclassifier.AudioClassifierResult;
-import com.google.mediapipe.tasks.audio.core.RunningMode;
-import com.google.mediapipe.tasks.components.containers.AudioData;
-import com.google.mediapipe.tasks.components.containers.Category;
-import com.google.mediapipe.tasks.components.containers.ClassificationResult;
-import com.google.mediapipe.tasks.components.containers.Classifications;
-import com.google.mediapipe.tasks.core.BaseOptions;
-
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -58,7 +49,6 @@ public class Ouvidos {
   }
 
   private static final ExecutorService FILA = Executors.newSingleThreadExecutor();
-  private static AudioClassifier classificador;
   private static boolean quebrou = false;
   private static final float[] janela = new float[JANELA];
   private static int cheio = 0;
@@ -80,6 +70,7 @@ public class Ouvidos {
       boolean ligar = m.group(1).matches("liga|ativa");
       prefs(c).edit().putBoolean("ouvidos", ligar).apply();
       if (!ligar) return "Ouvidos de sentinela desligados, chefe.";
+      if (true) return "Os ouvidos de sentinela ainda estão sendo calibrados, chefe. Chegam numa próxima versão.";
       return Escuta.ligada(c) ? "Ouvidos de sentinela ligados. Campainha, alarme, vidro, grito, bebê: eu escuto e te aviso, chefe."
           : "Ouvidos ligados, mas eles trabalham junto com o modo escuta, que está desligado. Diga: liga o modo escuta.";
     }
@@ -119,30 +110,8 @@ public class Ouvidos {
   }
 
   private static void classificar(Context c, float[] amostras) {
-    if (classificador == null) {
-      AudioClassifier.AudioClassifierOptions op = AudioClassifier.AudioClassifierOptions.builder()
-          .setBaseOptions(BaseOptions.builder().setModelAssetPath("yamnet.tflite").build())
-          .setRunningMode(RunningMode.AUDIO_CLIPS)
-          .setMaxResults(5)
-          .setScoreThreshold(0.3f)
-          .build();
-      classificador = AudioClassifier.createFromOptions(c, op);
-    }
-    AudioData dados = AudioData.create(AudioData.AudioDataFormat.builder().setNumOfChannels(1).setSampleRate(TAXA).build(), JANELA);
-    dados.load(amostras);
-    AudioClassifierResult r = classificador.classify(dados);
-    for (ClassificationResult cr : r.classificationResults()) {
-      for (Classifications cl : cr.classifications()) {
-        for (Category cat : cl.categories()) {
-          String[] aviso = SONS.get(cat.categoryName());
-          if (aviso == null) continue;
-          float minimo = aviso[1].equals("2") ? 0.45f : 0.55f;
-          if (cat.score() < minimo) continue;
-          avisar(c, cat.categoryName(), aviso);
-          return;
-        }
-      }
-    }
+    // o classificador de sons (YAMNet) ainda não está nesta versão: o motor entra num pacote seguinte
+    throw new IllegalStateException("classificador de sons ainda não instalado");
   }
 
   private static void avisar(Context c, String som, String[] aviso) {
