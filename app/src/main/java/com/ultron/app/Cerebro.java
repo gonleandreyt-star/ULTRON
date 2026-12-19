@@ -195,6 +195,8 @@ public class Cerebro {
     if (fantasma != null) return fantasma;
     String despertar = Despertar.comando(c, orig);
     if (despertar != null) return despertar;
+    String notificacoes = Notificacoes.comando(c, orig);
+    if (notificacoes != null) return notificacoes;
     String chamado = Chamado.comando(c, orig);
     if (chamado != null) return chamado;
     String ps4 = Ps4.comando(c, orig);

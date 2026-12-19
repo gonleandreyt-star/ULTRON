@@ -427,6 +427,12 @@ public class Controle extends AccessibilityService {
     }
   }
 
+  /** Ação do sistema: 1 = voltar, 2 = início, 4 = abrir a aba de notificações. */
+  static boolean acaoGlobal(int acao) {
+    Controle s = ativo;
+    return s != null && s.performGlobalAction(acao);
+  }
+
   static void irParaInicio() {
     Controle s = ativo;
     if (s != null) s.performGlobalAction(GLOBAL_ACTION_HOME);

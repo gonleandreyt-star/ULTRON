@@ -15,12 +15,81 @@ import android.service.notification.StatusBarNotification;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 // Notificações da barra: o ULTRON lista, abre, aperta os botões (Marcar como lida, Responder...), responde e limpa.
 // Usa o acesso às notificações que o AvisoService já tem.
 public class Notificacoes {
   private static final List<StatusBarNotification> lista = new ArrayList<>();
   private static final int MAX = 25;
+
+  // ---------- comando direto (rápido, sem o Gemini): "limpa as notificações", "apaga as notificações do WhatsApp" ----------
+  private static final Pattern LIMPAR = Pattern.compile("^(?:(?:ultron|jarvis)[,\\s]+)?(?:por favor[,\\s]+)?"
+      + "(?:limpa|limpe|apaga|apague|tira|tire|some com|remove|remova|exclui|exclua|fecha|feche)(?: todas)?(?: as| minhas)? notificac(?:ao|oes)"
+      + "(?: (?:do|da|de) (.+?))?(?: (?:da|na) (?:barra|aba|tela))?[.!]*$");
+
+  static String comando(Context c, String fala) {
+    Matcher m = LIMPAR.matcher(Abridor.normalizar(fala.trim()));
+    if (!m.find()) return null;
+    String filtro = m.group(1) == null ? null : m.group(1).trim();
+    if (filtro != null && filtro.matches("(?:a |o )?(?:barra|aba|tela|celular|cima|topo)")) filtro = null;
+    AvisoService s = conectar(c);
+    if (s == null) return limparPelaTela(c, filtro);
+    StatusBarNotification[] ativas = s.getActiveNotifications();
+    if (ativas == null) return limparPelaTela(c, filtro);
+    int limpas = 0, fixas = 0;
+    for (StatusBarNotification sbn : ativas) {
+      if (sbn.getPackageName().equals(c.getPackageName())) continue; // as do próprio ULTRON ficam
+      if (filtro != null) {
+        String nome = Controle.chave(app(c, sbn.getPackageName()));
+        if (!nome.contains(Controle.chave(filtro)) && !Controle.chave(sbn.getPackageName()).contains(Controle.chave(filtro))) continue;
+      }
+      if (!sbn.isClearable()) {
+        fixas++;
+        continue;
+      }
+      try {
+        s.cancelNotification(sbn.getKey());
+        limpas++;
+      } catch (Exception ignorado) {
+        fixas++;
+      }
+    }
+    if (limpas == 0 && fixas == 0) return filtro == null ? "Não tem nenhuma notificação para limpar, chefe." : "Não tem notificação de " + filtro + ", chefe.";
+    String r = limpas == 0 ? "Nenhuma pôde ser limpa" : "Limpei " + limpas + " notificaç" + (limpas == 1 ? "ão" : "ões");
+    if (fixas > 0) r += ". Ficaram " + fixas + " fixas: são de apps rodando, como música ou download, e só somem quando o app termina";
+    return r + ", chefe.";
+  }
+
+  /** Pega o serviço de notificações; se o Android desligou ele (comum depois de atualizar), pede para religar. */
+  private static AvisoService conectar(Context c) {
+    AvisoService s = AvisoService.ativo;
+    if (s != null) return s;
+    try {
+      android.service.notification.NotificationListenerService.requestRebind(new android.content.ComponentName(c, AvisoService.class));
+    } catch (Exception ignorado) {
+      // sem permissão de acesso às notificações
+    }
+    for (int i = 0; i < 15 && AvisoService.ativo == null; i++) android.os.SystemClock.sleep(100);
+    return AvisoService.ativo;
+  }
+
+  /** Plano B: abre a aba de notificações e toca em "Limpar" como você faria. */
+  private static String limparPelaTela(Context c, String filtro) {
+    if (filtro == null && Controle.ligado()) {
+      final Context app = c.getApplicationContext();
+      new Thread(() -> {
+        Controle.acaoGlobal(4); // GLOBAL_ACTION_NOTIFICATIONS: abre a aba
+        boolean ok = Controle.tocarComecando("limpar", 3000) || Controle.tocarComecando("clear", 1000)
+            || Controle.tocarComecando("apagar", 1000) || Controle.tocarComecando("dispensar", 1000);
+        if (!ok) Controle.acaoGlobal(1); // GLOBAL_ACTION_BACK: fecha a aba
+      }).start();
+      return "Meu acesso às notificações caiu, chefe, então vou limpar pela tela. Para eu fazer direto, desligue e ligue "
+          + "de novo 'ULTRON - avisos de mensagens' em Acesso às notificações.";
+    }
+    return executar(c, "ler", -1, "");
+  }
 
   static String executar(Context c, String acao, int numero, String texto) {
     AvisoService s = AvisoService.ativo;
