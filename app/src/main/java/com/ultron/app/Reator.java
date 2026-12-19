@@ -13,6 +13,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
@@ -21,12 +22,15 @@ import java.util.Calendar;
 import java.util.Locale;
 import java.util.Random;
 
-// Desenhos do ULTRON: holograma (esfera de dados dentro de um giroscópio), medidores, régua de dias e fundo
+// Desenhos do ULTRON: holograma (esfera de dados dentro de um giroscópio), medidores, régua de dias e fundo.
+// O holograma reage à voz: ouvindo, o núcleo e a coroa de barras seguem o volume real do microfone; falando, seguem
+// o ritmo da fala; nos picos saem ondas de choque; pensando, um feixe de varredura gira em volta.
 // ---------- holograma ----------
 public class Reator extends View {
   static final int PARADO = 0, OUVINDO = 1, PENSANDO = 2, FALANDO = 3;
   private static final int VM = Color.rgb(255, 59, 48), VE = Color.rgb(179, 38, 30), CL = Color.rgb(255, 208, 204);
-  private static final int ARCOS = 46, SEG = 16, FRAG = 170;
+  private static final int ARCOS = 46, SEG = 16, FRAG = 170, BARRAS = 72, ONDAS = 6;
+  private static final int LARANJA = Color.rgb(255, 106, 61);
   private static final float[][] ANEIS = {{0f, 0f, 1.25f}, {1.2f, 0.4f, 1.12f}, {0.6f, 1.8f, 1.0f}, {2.1f, 0.9f, 1.36f}};
 
   private int estado = PARADO;
@@ -42,6 +46,12 @@ public class Reator extends View {
   private final float[][] frag = new float[FRAG][6];
   private final float[] q = new float[3], s = new float[3];
   private float W, H, R;
+  // voz: nível suavizado, nível pedido, quando chegou o último nível real, barras e ondas de choque (raio, força)
+  private float som = 0, somAlvo = 0, somAntes = 0, ultimaOnda = 0, giroNucleo = 0;
+  private long ultimoNivel = 0;
+  private final float[] barras = new float[BARRAS];
+  private final float[][] ondas = new float[ONDAS][2];
+  private final Random acaso = new Random();
 
   Reator(Context c) {
     super(c);
@@ -74,6 +84,58 @@ public class Reator extends View {
   void estado(int e) {
     estado = e;
     invalidate();
+  }
+
+  int estadoAtual() {
+    return estado;
+  }
+
+  /** Volume real da voz agora, de 0 a 1 (o microfone manda isso enquanto ouve). */
+  void nivel(float n) {
+    somAlvo = Math.max(0f, Math.min(1f, n));
+    ultimoNivel = SystemClock.uptimeMillis();
+  }
+
+  /** Atualiza a voz do holograma: usa o nível real se estiver chegando; senão imita o ritmo da fala. */
+  private void atualizarSom(long agora, float dt) {
+    boolean real = agora - ultimoNivel < 250;
+    if (!real) {
+      if (estado == FALANDO) {
+        // sílabas: dois ritmos misturados, um pouco de acaso e pausas curtas entre frases
+        float silaba = Math.abs((float) Math.sin(t * 7.3f)) * (0.55f + 0.45f * Math.abs((float) Math.sin(t * 2.1f + 1)));
+        float pausa = Math.sin(t * 0.9f) > 0.9f ? 0.15f : 1f;
+        somAlvo = (0.18f + 0.62f * silaba + 0.2f * acaso.nextFloat()) * pausa;
+      } else if (estado == OUVINDO) {
+        somAlvo = 0.06f + 0.04f * (float) Math.sin(t * 3); // respirando, esperando você falar
+      } else {
+        somAlvo = 0;
+      }
+    }
+    somAntes = som;
+    giroNucleo += dt * som * 5; // o núcleo acelera com a voz, sem dar trancos
+    som += (somAlvo - som) * Math.min(1f, dt * (somAlvo > som ? 22 : 6));
+    // pico: solta uma onda de choque
+    if (estado != PARADO && ((som - somAntes > 0.12f && som > 0.35f) || (som > 0.7f && t - ultimaOnda > 0.45f))
+        && t - ultimaOnda > 0.18f) {
+      for (float[] o : ondas) {
+        if (o[1] <= 0) {
+          o[0] = 0.18f;
+          o[1] = 0.4f + som * 0.6f;
+          ultimaOnda = t;
+          break;
+        }
+      }
+    }
+    for (float[] o : ondas) {
+      if (o[1] <= 0) continue;
+      o[0] += dt * (0.9f + o[1]);
+      o[1] -= dt * 0.9f;
+    }
+    for (int i = 0; i < BARRAS; i++) {
+      float ruido = 0.5f + 0.5f * (float) Math.sin(i * 1.7f + t * 9 + Math.sin(i * 0.6f + t * 3) * 2);
+      float alvo = som * (0.3f + 0.7f * ruido);
+      barras[i] += (alvo - barras[i]) * Math.min(1f, dt * 18);
+    }
   }
 
   // gira (x,y,z) nos eixos a e b; resultado em s
@@ -113,15 +175,70 @@ public class Reator extends View {
     H = getHeight();
     R = Math.min(W, H) * 0.33f;
     float d = getResources().getDisplayMetrics().density;
-    float pul = 1 + fala * 0.05f * (float) Math.sin(t * 6);
+    atualizarSom(agora, dt);
+    float pul = 1 + fala * 0.03f * (float) Math.sin(t * 6) + som * 0.06f;
     float vel = 0.5f * (1 + fala * 1.2f); // metade da velocidade original
 
     // brilho de fundo
     p.setStyle(Paint.Style.FILL);
-    p.setShader(new RadialGradient(W / 2, H / 2, R * 1.4f, new int[]{Color.argb(60 + (int) (60 * fala), 255, 59, 48),
-        Color.argb(0, 255, 59, 48)}, new float[]{0.1f, 1f}, Shader.TileMode.CLAMP));
+    p.setShader(new RadialGradient(W / 2, H / 2, R * 1.4f, new int[]{Color.argb(Math.min(255, 55 + (int) (45 * fala)
+        + (int) (110 * som)), 255, 59, 48), Color.argb(0, 255, 59, 48)}, new float[]{0.1f, 1f}, Shader.TileMode.CLAMP));
     cv.drawCircle(W / 2, H / 2, R * 1.4f, p);
     p.setShader(null);
+
+    // moldura externa fina, girando devagar, com quatro marcadores
+    p.setStyle(Paint.Style.STROKE);
+    p.setStrokeWidth(0.8f * d);
+    p.setColor(VE);
+    p.setAlpha(110);
+    float rm = R * 1.47f;
+    r.set(W / 2 - rm, H / 2 - rm, W / 2 + rm, H / 2 + rm);
+    float giroM = (float) Math.toDegrees(-ang * 0.6f);
+    for (int k = 0; k < 4; k++) cv.drawArc(r, giroM + k * 90 + 8, 74, false, p);
+    p.setStrokeWidth(2.2f * d);
+    p.setColor(VM);
+    p.setAlpha(200);
+    for (int k = 0; k < 4; k++) cv.drawArc(r, giroM + k * 90 - 3, 6, false, p);
+
+    // coroa de barras: o "equalizador" da voz em volta da esfera
+    if (som > 0.01f || estado == OUVINDO || estado == FALANDO) {
+      int corBarra = estado == OUVINDO ? CL : VM;
+      p.setStrokeCap(Paint.Cap.ROUND);
+      for (int i = 0; i < BARRAS; i++) {
+        double th = i * 6.2832 / BARRAS + ang * 0.5;
+        float r1 = R * 1.24f, r2 = r1 + R * (0.02f + 0.2f * barras[i]);
+        float cs = (float) Math.cos(th), sn = (float) Math.sin(th);
+        p.setColor(corBarra);
+        p.setAlpha(Math.min(255, 70 + (int) (185 * barras[i])));
+        p.setStrokeWidth((1.2f + 1.3f * barras[i]) * d);
+        cv.drawLine(W / 2 + cs * r1, H / 2 + sn * r1, W / 2 + cs * r2, H / 2 + sn * r2, p);
+      }
+      p.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    // ondas de choque nos picos da voz
+    for (float[] o : ondas) {
+      if (o[1] <= 0) continue;
+      p.setColor(estado == OUVINDO ? CL : VM);
+      p.setAlpha(Math.max(0, Math.min(255, (int) (200 * o[1]))));
+      p.setStrokeWidth((0.8f + 2.2f * o[1]) * d);
+      cv.drawCircle(W / 2, H / 2, R * o[0], p);
+    }
+
+    // pensando: feixe de varredura girando
+    if (estado == PENSANDO) {
+      float rv = R * 1.18f;
+      r.set(W / 2 - rv, H / 2 - rv, W / 2 + rv, H / 2 + rv);
+      SweepGradient feixe = new SweepGradient(W / 2, H / 2, new int[]{Color.argb(0, 255, 106, 61),
+          Color.argb(0, 255, 106, 61), Color.argb(150, 255, 106, 61), LARANJA}, new float[]{0f, 0.75f, 0.97f, 1f});
+      android.graphics.Matrix m = new android.graphics.Matrix();
+      m.setRotate((float) Math.toDegrees(t * 3.2f) % 360, W / 2, H / 2);
+      feixe.setLocalMatrix(m);
+      p.setShader(feixe);
+      p.setStrokeWidth(R * 0.06f);
+      cv.drawCircle(W / 2, H / 2, rv, p);
+      p.setShader(null);
+    }
 
     // anéis do giroscópio, com régua e um ponto de luz em cada um
     p.setStyle(Paint.Style.STROKE);
@@ -202,16 +319,21 @@ public class Reator extends View {
     for (int i = 0; i < 3; i++) {
       float rr = R * (0.09f + i * 0.055f) * pul;
       r.set(cx - rr, cy - rr, cx + rr, cy + rr);
-      float giro = (float) Math.toDegrees(ang * (i % 2 == 1 ? 3 : -2) + i);
+      float giro = (float) Math.toDegrees((ang + giroNucleo) * (i % 2 == 1 ? 3 : -2) + i);
       p.setColor(i % 2 == 1 ? CL : VM);
       p.setAlpha(220);
       p.setStrokeWidth((i == 0 ? 2.6f : 1.4f) * d);
       cv.drawArc(r, giro, 240, false, p);
     }
     p.setStyle(Paint.Style.FILL);
-    float nr = R * 0.05f * (1 + fala * 0.8f);
-    p.setShader(new RadialGradient(cx, cy, nr * 1.6f, new int[]{Color.WHITE, VM, Color.argb(0, 255, 59, 48)},
-        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+    float nr = R * 0.05f * (1 + fala * 0.5f + som * 1.8f);
+    // halo grande e suave: cresce com a voz
+    float halo = nr * (3.2f + som * 3);
+    p.setShader(new RadialGradient(cx, cy, halo, new int[]{Color.argb((int) (70 + 120 * som), 255, 90, 70),
+        Color.argb(0, 255, 59, 48)}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+    cv.drawCircle(cx, cy, halo, p);
+    p.setShader(new RadialGradient(cx, cy, nr * 1.6f, new int[]{Color.WHITE, estado == PENSANDO ? LARANJA : VM,
+        Color.argb(0, 255, 59, 48)}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
     cv.drawCircle(cx, cy, nr * 1.6f, p);
     p.setShader(null);
 

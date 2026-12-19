@@ -42,161 +42,290 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-// A cara do ULTRON: painel HUD, holograma animado e conversa (tudo por voz; o único botão é o ⚙)
+// A cara do ULTRON: HUD limpo. Hora e status no topo, o nome que acende letra por letra, o holograma no centro,
+// o estado numa pílula, a fala dele em legenda (digitando) e a caixa de comando com o microfone.
 public class Tela {
   static final int CIANO = Color.parseColor("#4FD8FF"), AZUL = Color.parseColor("#1D9FD6"),
       FUNDO = Color.parseColor("#030912"), PAINEL = Color.parseColor("#0A1626"), BORDA = Color.parseColor("#1B3A57"),
       TEXTO = Color.parseColor("#E6F6FF"), APAGADO = Color.parseColor("#6F93AA"), VERMELHO = Color.parseColor("#FF5A4F"),
       BOBINA = Color.parseColor("#0E2A44"), USUARIO = Color.parseColor("#12324D"), CLARO = Color.parseColor("#BFF1FF");
   static final Typeface CONDENSADA = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+  static final Typeface MONO = Typeface.MONOSPACE;
   static final Locale BR = new Locale("pt", "BR");
+  // a paleta do HUD novo (fixa: não passa pela troca de cores do transformar)
+  static final int R_VIVO = Color.rgb(255, 59, 48), R_CLARO = Color.rgb(255, 157, 147), R_SUAVE = Color.rgb(217, 136, 128),
+      R_BRANCO = Color.rgb(255, 241, 239), R_ROSA = Color.rgb(255, 208, 204);
 
   final LinearLayout raiz;
   final Reator reator;
   final EditText campo;
   private final MainActivity a;
-  private final LinearLayout conversa;
+  private final TextView status, fala, voce, nome, hora, data, energia;
   private final ScrollView rolagem;
-  private final TextView status;
-  private final Medidor relogio, bateria, clima;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private long climaEm = 0;
+  private String clima = "";
+  // legenda digitando
+  private String falaCheia = "";
+  private int falaLetras = 0;
+  private boolean falaErro = false, cursorAceso = true;
 
   Tela(MainActivity a) {
     this.a = a;
     raiz = new LinearLayout(a);
     raiz.setOrientation(LinearLayout.VERTICAL);
-    raiz.setBackground(new Fundo(dp(24)));
-    raiz.setPadding(dp(14), dp(6), dp(14), dp(10));
-    raiz.addView(new Regua(a), new LinearLayout.LayoutParams(-1, dp(16)));
+    raiz.setBackground(new Vinheta());
+    raiz.setPadding(dp(22), dp(14), dp(18), dp(16));
 
+    // ---- topo: hora e data | online, bateria e clima | ⚙
     LinearLayout topo = linha();
-    LinearLayout nomes = new LinearLayout(a);
-    nomes.setOrientation(LinearLayout.VERTICAL);
-    TextView nome = texto("J.A.R.V.I.S.", 24, TEXTO);
-    nome.setLetterSpacing(0.12f);
-    nome.setMaxLines(1);
-    nomes.addView(nome);
-    TextView sub = texto("● SISTEMA ONLINE", 10, CIANO);
-    sub.setLetterSpacing(0.3f);
-    nomes.addView(sub);
-    topo.addView(nomes, new LinearLayout.LayoutParams(0, -2, 1));
+    LinearLayout esq = coluna();
+    hora = texto("--:--", 22, R_BRANCO, MONO);
+    data = texto("", 11, R_SUAVE, MONO);
+    data.setLetterSpacing(0.15f);
+    esq.addView(hora);
+    esq.addView(data);
+    topo.addView(esq, new LinearLayout.LayoutParams(0, -2, 1));
+    LinearLayout dir = coluna();
+    dir.setGravity(Gravity.END);
+    TextView online = texto("● ONLINE", 11, R_CLARO, MONO);
+    online.setLetterSpacing(0.15f);
+    online.setPadding(dp(10), dp(3), dp(10), dp(3));
+    online.setBackground(caixa(Color.TRANSPARENT, 12, Color.argb(110, 255, 59, 48)));
+    dir.addView(online);
+    energia = texto("", 11, R_SUAVE, MONO);
+    energia.setPadding(0, dp(5), 0, 0);
+    dir.addView(energia);
+    topo.addView(dir);
     topo.addView(icone("⚙", v -> a.pedirChave()));
     raiz.addView(topo);
 
-    LinearLayout hud = linha();
-    hud.setPadding(0, dp(6), 0, 0);
-    relogio = new Medidor(a);
-    bateria = new Medidor(a);
-    clima = new Medidor(a);
-    for (Medidor m : new Medidor[]{relogio, bateria, clima}) hud.addView(m, new LinearLayout.LayoutParams(0, dp(96), 1));
-    raiz.addView(hud);
+    raiz.addView(new View(a), new LinearLayout.LayoutParams(-1, 0, 1)); // respiro de cima
 
+    // ---- o nome, com a assinatura embaixo
+    nome = new TextView(a);
+    nome.setTextSize(34);
+    nome.setTypeface(CONDENSADA);
+    nome.setLetterSpacing(0.2f);
+    nome.setGravity(Gravity.CENTER);
+    nome.setTextColor(R_BRANCO);
+    nome.setShadowLayer(dp(9), 0, 0, Color.argb(115, 255, 59, 48));
+    nome.setContentDescription("ULTRON");
+    nome.setText(nomeAceso(10f));
+    raiz.addView(nome, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout assinatura = linha();
+    assinatura.setGravity(Gravity.CENTER);
+    assinatura.addView(traco(64, 1, Color.argb(90, 255, 59, 48)));
+    assinatura.addView(traco(22, 2, R_VIVO));
+    assinatura.addView(traco(64, 1, Color.argb(90, 255, 59, 48)));
+    LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(-1, -2);
+    la.topMargin = dp(8);
+    raiz.addView(assinatura, la);
+
+    // ---- holograma
     reator = new Reator(a);
     reator.setOnClickListener(v -> a.ouvir());
-    reator.setContentDescription("Falar com o JARVIS");
-    LinearLayout.LayoutParams lr = new LinearLayout.LayoutParams(dp(220), dp(220));
-    lr.gravity = Gravity.CENTER_HORIZONTAL;
+    reator.setContentDescription("Falar com o ULTRON");
+    LinearLayout.LayoutParams lr = new LinearLayout.LayoutParams(-1, dp(320));
+    lr.topMargin = dp(6);
     raiz.addView(reator, lr);
 
-    status = texto("", 12, CIANO);
-    status.setLetterSpacing(0.15f);
+    // ---- estado em pílula
+    status = texto("", 11, R_ROSA, MONO);
+    status.setLetterSpacing(0.2f);
     status.setGravity(Gravity.CENTER);
-    status.setPadding(0, dp(2), 0, dp(8));
-    raiz.addView(status);
+    status.setSingleLine(true);
+    status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    status.setPadding(dp(14), dp(5), dp(14), dp(5));
+    status.setBackground(caixa(Color.argb(16, 255, 59, 48), 14, Color.argb(90, 255, 59, 48)));
+    LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-2, -2);
+    ls.gravity = Gravity.CENTER_HORIZONTAL;
+    raiz.addView(status, ls);
 
-
-    LinearLayout painel = new LinearLayout(a);
-    painel.setOrientation(LinearLayout.VERTICAL);
-    painel.setBackground(caixa(Color.argb(150, 10, 22, 38), 12, BORDA));
-    painel.setPadding(dp(12), dp(8), dp(12), dp(8));
-    TextView titulo = texto("REGISTRO DE CONVERSA", 10, APAGADO);
-    titulo.setLetterSpacing(0.25f);
-    painel.addView(titulo);
+    // ---- a legenda: o que você disse (pequeno) e a fala dele (grande, digitando)
     rolagem = new ScrollView(a);
-    conversa = new LinearLayout(a);
-    conversa.setOrientation(LinearLayout.VERTICAL);
-    rolagem.addView(conversa);
-    painel.addView(rolagem, new LinearLayout.LayoutParams(-1, 0, 1));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
-    lp.topMargin = dp(10);
-    raiz.addView(painel, lp);
+    rolagem.setVerticalScrollBarEnabled(false);
+    LinearLayout legenda = coluna();
+    legenda.setGravity(Gravity.CENTER_HORIZONTAL);
+    voce = texto("", 13, R_SUAVE, Typeface.DEFAULT);
+    voce.setGravity(Gravity.CENTER);
+    voce.setPadding(dp(8), 0, dp(8), dp(6));
+    legenda.addView(voce, new LinearLayout.LayoutParams(-1, -2));
+    fala = texto("", 21, R_BRANCO, Typeface.DEFAULT);
+    fala.setGravity(Gravity.CENTER);
+    fala.setLineSpacing(0, 1.15f);
+    fala.setPadding(dp(8), 0, dp(8), 0);
+    fala.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    legenda.addView(fala, new LinearLayout.LayoutParams(-1, -2));
+    rolagem.addView(legenda);
+    LinearLayout.LayoutParams lf = new LinearLayout.LayoutParams(-1, 0, 2.2f);
+    lf.topMargin = dp(18);
+    raiz.addView(rolagem, lf);
 
+    // ---- caixa de comando e microfone
     LinearLayout barra = linha();
     barra.setPadding(0, dp(10), 0, 0);
     campo = new EditText(a);
-    campo.setHint("Digite um comando…");
-    campo.setHintTextColor(APAGADO);
-    campo.setTextColor(TEXTO);
-    campo.setTextSize(16);
+    campo.setHint("Fale ou digite um comando…");
+    campo.setHintTextColor(Color.argb(150, 224, 122, 114));
+    campo.setTextColor(R_BRANCO);
+    campo.setTextSize(15);
+    campo.setTypeface(MONO);
     campo.setSingleLine(true);
     campo.setImeOptions(EditorInfo.IME_ACTION_SEND);
     campo.setPadding(dp(18), 0, dp(18), 0);
-    campo.setBackground(caixa(PAINEL, 24, BORDA));
+    campo.setBackground(caixa(Color.argb(13, 255, 59, 48), 25, Color.argb(90, 255, 59, 48)));
     campo.setOnEditorActionListener((v, acao, ev) -> {
       a.enviarCampo();
       return true;
     });
-    barra.addView(campo, new LinearLayout.LayoutParams(0, dp(48), 1));
-    TextView enviar = texto("➤", 20, FUNDO);
-    enviar.setGravity(Gravity.CENTER);
-    enviar.setBackground(oval(CIANO, 0));
-    enviar.setOnClickListener(v -> a.enviarCampo());
-    LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(dp(48), dp(48));
-    le.leftMargin = dp(8);
-    barra.addView(enviar, le);
+    barra.addView(campo, new LinearLayout.LayoutParams(0, dp(50), 1));
+    final Microfone mic = new Microfone(a, reator);
+    mic.setContentDescription("Falar com o ULTRON");
+    mic.setOnClickListener(v -> {
+      if (campo.getText().toString().trim().isEmpty()) a.ouvir();
+      else a.enviarCampo();
+    });
+    campo.addTextChangedListener(new android.text.TextWatcher() {
+      @Override
+      public void beforeTextChanged(CharSequence s, int i, int c, int d) {
+      }
+
+      @Override
+      public void onTextChanged(CharSequence s, int i, int c, int d) {
+      }
+
+      @Override
+      public void afterTextChanged(android.text.Editable s) {
+        mic.enviar(s.toString().trim().length() > 0);
+      }
+    });
+    LinearLayout.LayoutParams lm = new LinearLayout.LayoutParams(dp(62), dp(62));
+    lm.leftMargin = dp(4);
+    barra.addView(mic, lm);
     raiz.addView(barra);
 
     tique();
+    piscarCursor();
+    acenderNome();
   }
 
   // ---------- usado pela tela principal ----------
   void balao(String texto, boolean usuario, boolean erro) {
-    TextView tv = new TextView(a);
     if (usuario) {
-      tv.setText(texto);
-    } else {
-      SpannableString s = new SpannableString("JARVIS\n" + texto);
-      s.setSpan(new ForegroundColorSpan(erro ? VERMELHO : CIANO), 0, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      s.setSpan(new RelativeSizeSpan(0.7f), 0, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      tv.setText(s);
+      voce.setText("› " + texto);
+      falaCheia = "";
+      falaLetras = 0;
+      mostrarFala();
+      return;
     }
-    tv.setTextColor(TEXTO);
-    tv.setTextSize(15);
-    tv.setMaxWidth(dp(280));
-    tv.setPadding(dp(12), dp(8), dp(12), dp(8));
-    tv.setBackground(caixa(usuario ? USUARIO : PAINEL, 12, usuario ? 0 : (erro ? VERMELHO : BORDA)));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-    lp.gravity = usuario ? Gravity.END : Gravity.START;
-    lp.topMargin = dp(6);
-    conversa.addView(tv, lp);
-    rolagem.post(() -> rolagem.fullScroll(View.FOCUS_DOWN));
+    falaCheia = texto;
+    falaErro = erro;
+    falaLetras = 0;
+    ui.removeCallbacks(digitar);
+    if (animacoesDesligadas()) falaLetras = texto.length();
+    ui.post(digitar);
+    rolagem.post(() -> rolagem.scrollTo(0, 0));
   }
 
   void status(String t) {
-    status.setText(t.toUpperCase(BR));
+    status.setText("● " + t.toUpperCase(BR));
   }
 
   void limpar() {
-    conversa.removeAllViews();
+    voce.setText("");
+    falaCheia = "";
+    falaLetras = 0;
+    mostrarFala();
+  }
+
+  // ---------- a legenda digitando ----------
+  private final Runnable digitar = new Runnable() {
+    @Override
+    public void run() {
+      if (falaLetras >= falaCheia.length()) {
+        mostrarFala();
+        return;
+      }
+      // respostas longas digitam mais rápido: nunca mais de ~2,5 s
+      int passo = Math.max(1, falaCheia.length() / 75);
+      falaLetras = Math.min(falaCheia.length(), falaLetras + passo);
+      mostrarFala();
+      ui.postDelayed(this, 30);
+    }
+  };
+
+  private void mostrarFala() {
+    String parte = falaCheia.substring(0, Math.min(falaLetras, falaCheia.length()));
+    SpannableString s = new SpannableString(parte + "▌");
+    if (falaErro) s.setSpan(new ForegroundColorSpan(R_CLARO), 0, parte.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    s.setSpan(new ForegroundColorSpan(cursorAceso ? R_VIVO : Color.TRANSPARENT), parte.length(), parte.length() + 1,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    fala.setText(s);
+  }
+
+  private void piscarCursor() {
+    if (a.isFinishing()) return;
+    cursorAceso = !cursorAceso || animacoesDesligadas();
+    if (falaLetras >= falaCheia.length()) mostrarFala();
+    ui.postDelayed(this::piscarCursor, 530);
+  }
+
+  // ---------- o nome acendendo letra por letra (só ao abrir) ----------
+  private long nomeInicio;
+
+  private void acenderNome() {
+    if (animacoesDesligadas()) return;
+    nomeInicio = SystemClock.uptimeMillis();
+    ui.post(new Runnable() {
+      @Override
+      public void run() {
+        float t = (SystemClock.uptimeMillis() - nomeInicio) / 1000f;
+        nome.setText(nomeAceso(t));
+        if (t < 3.2f) ui.postDelayed(this, 33);
+      }
+    });
+  }
+
+  /** "U.L.T.R.O.N." com os pontos em vermelho; cada letra acende 0,18 s depois da anterior, com uma piscada. */
+  private SpannableString nomeAceso(float t) {
+    String n = "U.L.T.R.O.N.";
+    SpannableString s = new SpannableString(n);
+    for (int i = 0; i < n.length(); i++) {
+      float x = t - i * 0.18f; // tempo desde que esta letra começou
+      float luz = x < 0 ? 0.06f : x < 0.27f ? 0.9f : x < 0.4f ? 0.2f : 1f;
+      int base = n.charAt(i) == '.' ? R_VIVO : R_BRANCO;
+      int cor = Color.argb(Math.round(255 * luz), Color.red(base), Color.green(base), Color.blue(base));
+      s.setSpan(new ForegroundColorSpan(cor), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    return s;
+  }
+
+  private boolean animacoesDesligadas() {
+    try {
+      return android.provider.Settings.Global.getFloat(a.getContentResolver(),
+          android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   // ---------- painel: hora, bateria e clima ----------
   private void tique() {
     if (a.isFinishing()) return;
     Date agora = new Date();
-    relogio.mostrar(new SimpleDateFormat("HH:mm", BR).format(agora),
-        new SimpleDateFormat("EEE d MMM", BR).format(agora).replace(".", "").toUpperCase(BR), "HORA",
-        Calendar.getInstance().get(Calendar.MINUTE) / 60f, CIANO);
+    hora.setText(new SimpleDateFormat("HH:mm", BR).format(agora));
+    data.setText(new SimpleDateFormat("EEE · d MMM", BR).format(agora).replace(".", "").toUpperCase(BR));
     BatteryManager bm = (BatteryManager) a.getSystemService(Context.BATTERY_SERVICE);
+    String bat = "";
     if (bm != null) {
       int n = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-      boolean carregando = bm.isCharging();
-      bateria.mostrar(n + "%", carregando ? "CARREGANDO" : "ENERGIA", "BATERIA", n / 100f,
-          n <= 20 && !carregando ? VERMELHO : CIANO);
+      bat = (bm.isCharging() ? "⚡ " : "") + n + "%";
+      energia.setTextColor(n <= 20 && !bm.isCharging() ? R_VIVO : R_SUAVE);
     }
+    energia.setText(clima.isEmpty() ? bat : bat + " · " + clima);
     atualizarClima(false);
-    ui.postDelayed(this::tique, 15000);
+    ui.postDelayed(this::tique, 10000);
   }
 
   void atualizarClima(boolean forcar) {
@@ -205,7 +334,7 @@ public class Tela {
     climaEm = agora;
     String cidade = a.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getString("cidade", null);
     if (cidade == null) {
-      clima.mostrar("--°", "DIGA SUA CIDADE", "CLIMA", 0, APAGADO);
+      clima = "";
       return;
     }
     new Thread(() -> {
@@ -216,11 +345,13 @@ public class Tela {
             + "&latitude=" + l.getDouble("latitude") + "&longitude=" + l.getDouble("longitude"))).getJSONObject("current");
         long t = Math.round(c.getDouble("temperature_2m"));
         String ceu = ceu(c.getInt("weather_code"));
-        String nome = l.optString("name", cidade).toUpperCase(BR);
-        ui.post(() -> clima.mostrar(t + "°", ceu, nome, Math.max(0f, Math.min(1f, (t + 10) / 50f)), CIANO));
+        ui.post(() -> {
+          clima = t + "° " + ceu;
+          tique();
+        });
       } catch (Exception e) {
         climaEm = System.currentTimeMillis() - 25 * 60000L; // tenta de novo em 5 minutos
-        ui.post(() -> clima.mostrar("--°", "SEM CONEXÃO", "CLIMA", 0, APAGADO));
+        ui.post(() -> clima = "");
       }
     }).start();
   }
@@ -262,12 +393,32 @@ public class Tela {
   }
 
   private TextView texto(String s, float tamanho, int cor) {
+    return texto(s, tamanho, cor, CONDENSADA);
+  }
+
+  private TextView texto(String s, float tamanho, int cor, Typeface fonte) {
     TextView t = new TextView(a);
     t.setText(s);
     t.setTextSize(tamanho);
     t.setTextColor(cor);
-    t.setTypeface(CONDENSADA);
+    t.setTypeface(fonte);
     return t;
+  }
+
+  private LinearLayout coluna() {
+    LinearLayout l = new LinearLayout(a);
+    l.setOrientation(LinearLayout.VERTICAL);
+    return l;
+  }
+
+  private View traco(int largura, int altura, int cor) {
+    View v = new View(a);
+    v.setBackgroundColor(cor);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(largura), dp(altura));
+    lp.leftMargin = dp(3);
+    lp.rightMargin = dp(3);
+    v.setLayoutParams(lp);
+    return v;
   }
 
   private GradientDrawable caixa(int cor, int raio, int borda) {
@@ -287,14 +438,111 @@ public class Tela {
   }
 
   private TextView icone(String s, View.OnClickListener acao) {
-    TextView t = texto(s, 20, CIANO);
+    TextView t = texto(s, 18, R_SUAVE);
     t.setGravity(Gravity.CENTER);
-    t.setBackground(oval(Color.TRANSPARENT, BORDA));
+    t.setContentDescription("Configurações");
     t.setOnClickListener(acao);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
     lp.leftMargin = dp(8);
     t.setLayoutParams(lp);
     return t;
   }
 
 }
+
+// ---------- fundo: brilho vermelho suave atrás do holograma, escurecendo nas bordas ----------
+class Vinheta extends Drawable {
+  private final Paint p = new Paint();
+
+  @Override
+  public void draw(Canvas cv) {
+    Rect b = getBounds();
+    float raio = Math.max(b.width(), b.height()) * 0.62f;
+    p.setShader(new RadialGradient(b.exactCenterX(), b.height() * 0.45f, raio,
+        new int[]{Color.rgb(43, 6, 6), Color.rgb(18, 2, 2), Color.rgb(7, 1, 1)}, new float[]{0f, 0.55f, 1f},
+        Shader.TileMode.CLAMP));
+    cv.drawRect(b, p);
+  }
+
+  @Override
+  public void setAlpha(int alpha) {
+  }
+
+  @Override
+  public void setColorFilter(ColorFilter filtro) {
+  }
+
+  @Override
+  public int getOpacity() {
+    return PixelFormat.OPAQUE;
+  }
+}
+
+// ---------- botão do microfone: anel pulsando enquanto ouve; vira "enviar" quando há texto ----------
+class Microfone extends View {
+  private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final RectF r = new RectF();
+  private final Reator reator;
+  private boolean enviar = false;
+
+  Microfone(Context c, Reator reator) {
+    super(c);
+    this.reator = reator;
+    setClickable(true);
+    setFocusable(true);
+  }
+
+  @Override
+  protected void drawableStateChanged() {
+    super.drawableStateChanged();
+    invalidate(); // escurece ao tocar
+  }
+
+  void enviar(boolean sim) {
+    if (enviar != sim) {
+      enviar = sim;
+      setContentDescription(sim ? "Enviar comando" : "Falar com o ULTRON");
+      invalidate();
+    }
+  }
+
+  @Override
+  protected void onDraw(Canvas cv) {
+    float d = getResources().getDisplayMetrics().density;
+    float cx = getWidth() / 2f, cy = getHeight() / 2f, raio = 25 * d;
+    boolean ouvindo = reator.estadoAtual() == Reator.OUVINDO;
+    if (ouvindo) {
+      float fase = (SystemClock.uptimeMillis() % 1600) / 1600f;
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(2 * d);
+      p.setColor(Color.argb(Math.round(180 * (1 - fase)), 255, 59, 48));
+      cv.drawCircle(cx, cy, raio * (1 + 0.22f * fase), p);
+    }
+    p.setStyle(Paint.Style.FILL);
+    p.setColor(isPressed() ? Color.rgb(214, 40, 32) : Color.rgb(255, 59, 48));
+    cv.drawCircle(cx, cy, raio, p);
+    p.setColor(Color.rgb(26, 2, 2));
+    p.setStrokeCap(Paint.Cap.ROUND);
+    if (enviar) {
+      // seta de enviar
+      android.graphics.Path s = new android.graphics.Path();
+      s.moveTo(cx - 8 * d, cy - 8 * d);
+      s.lineTo(cx + 9 * d, cy);
+      s.lineTo(cx - 8 * d, cy + 8 * d);
+      s.lineTo(cx - 4 * d, cy);
+      s.close();
+      cv.drawPath(s, p);
+    } else {
+      // microfone desenhado
+      r.set(cx - 3.5f * d, cy - 10 * d, cx + 3.5f * d, cy + 3 * d);
+      cv.drawRoundRect(r, 3.5f * d, 3.5f * d, p);
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(2 * d);
+      r.set(cx - 7.5f * d, cy - 5 * d, cx + 7.5f * d, cy + 6.5f * d);
+      cv.drawArc(r, 20, 140, false, p);
+      cv.drawLine(cx, cy + 6.5f * d, cx, cy + 10 * d, p);
+    }
+    postInvalidateDelayed(ouvindo ? 16 : 250);
+  }
+}
+

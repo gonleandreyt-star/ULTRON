@@ -612,6 +612,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     @Override
     public void onRmsChanged(float db) {
+      // volume real da sua voz para o holograma (o Google manda de -2 a 10 dB)
+      tela.reator.nivel((db + 2f) / 12f);
     }
 
     @Override
