@@ -429,7 +429,7 @@ if os.path.exists(escuta):
     open(escuta, "w", encoding="utf-8").write(e)
     print("Ouvido duplo no modo escuta:", e.count("new OuvidoDuplo("))
 g = open("app/build.gradle", encoding="utf-8").read()
-if "tasks-audio" not in g:
+if False and "tasks-audio" not in g:  # classificador de sons: desligado até confirmar a montagem
     g = g.replace("implementation 'com.alphacephei:vosk-android:0.3.47@aar'",
                   "implementation 'com.alphacephei:vosk-android:0.3.47@aar'\n        implementation 'com.google.mediapipe:tasks-audio:0.10.14'", 1)
 if "noCompress 'onnx'" in g and "'tflite'" not in g:
@@ -438,9 +438,9 @@ open("app/build.gradle", "w", encoding="utf-8").write(g)
 print("Classificador de sons no gradle:", g.count("tasks-audio"), g.count("'tflite'"))
 try:
     os.makedirs("app/src/main/assets", exist_ok=True)
-    if not os.path.exists("app/src/main/assets/yamnet.tflite"):
+    if False and not os.path.exists("app/src/main/assets/yamnet.tflite"):
         dados = baixar("https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite")
         open("app/src/main/assets/yamnet.tflite", "wb").write(dados)
-    print("Modelo de sons:", os.path.getsize("app/src/main/assets/yamnet.tflite") // 1024, "KB")
+    print("Modelo de sons: desligado nesta versão")
 except Exception as e:
     print("::warning::Não baixei o modelo de sons (os ouvidos de sentinela ficam desligados):", e)
