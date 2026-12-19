@@ -832,6 +832,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
   private void acabouDeFalar() {
     tela.reator.estado(Reator.PARADO);
+    if (Interrupcao.ligada(this)) {
+      Interrupcao.parar();
+      if (!ouvirDepois) Escuta.retomar(this); // o modo escuta volta (ficou pausado enquanto eu falava)
+    }
     if (ouvirDepois && !ocupado) {
       ouvirDepois = false;
       ui.postDelayed(this::ouvir, 300);
@@ -839,13 +843,26 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   }
 
   private void pararFala() {
+    Interrupcao.parar();
     ouvirDepois = false;
     if (tts != null) tts.stop();
     Voz.parar();
     VozPropria.parar();
   }
 
+  /** Você disse "chega", "pera" ou "Ultron" enquanto eu falava: calo na hora e escuto. */
+  private void interrompido() {
+    pararFala();
+    tela.reator.estado(Reator.PARADO);
+    setStatus("Pode falar, chefe");
+    ui.postDelayed(this::ouvir, 250); // dá tempo do microfone da interrupção soltar
+  }
+
   private void falar(String texto) {
+    if (Interrupcao.ligada(this) && !despertando) { // enquanto falo, continuo ouvindo para você poder me cortar
+      Escuta.pausar(this);
+      Interrupcao.comecar(this, this::interrompido);
+    }
     if (VozPropria.ativa(this)) { // a voz dele mesmo, offline
       tela.reator.estado(Reator.FALANDO);
       VozPropria.falar(this, texto, despertando, this::acabouDeFalar, () -> falarSemPropria(texto));
