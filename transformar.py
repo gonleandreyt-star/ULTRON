@@ -293,3 +293,77 @@ if ".Pergunta$Hora" not in m:
     </application>""", 1)
 open(manifesto, "w", encoding="utf-8").write(m)
 print("Esquecimento e pergunta no manifesto:", m.count(".Lembrador$Bt"), m.count(".Pergunta$Hora"))
+
+# ---------- voz própria do ULTRON (offline: sherpa-onnx + voz "Cadu" + filtro do FiltroVoz) ----------
+import io, zipfile, tarfile, shutil, urllib.request
+SHERPA = "1.12.23"
+pasta_java = "app/src/main/java/com/k2fsa/sherpa/onnx"
+os.makedirs(pasta_java, exist_ok=True)
+PONTE = {'OfflineTts.java': 'package com.k2fsa.sherpa.onnx;\n\n// Ponte mínima para o motor de voz offline (bibliotecas nativas do sherpa-onnx 1.12.23).\npublic class OfflineTts {\n  static {\n    System.loadLibrary("sherpa-onnx-jni");\n  }\n\n  private long ptr;\n\n  /** Com AssetManager (Android): caminhos relativos à pasta assets. Passe null para ler arquivos do disco. */\n  public OfflineTts(Object assetManager, OfflineTtsConfig config) {\n    ptr = assetManager != null ? newFromAsset(assetManager, config) : newFromFile(config);\n    if (ptr == 0) throw new IllegalStateException("motor de voz não carregou");\n  }\n\n  public int sampleRate() {\n    return getSampleRate(ptr);\n  }\n\n  /** Devolve as amostras (float -1..1) da fala. */\n  public float[] generate(String text, int sid, float speed) {\n    Object[] r = generateImpl(ptr, text, sid, speed);\n    return (float[]) r[0];\n  }\n\n  public void release() {\n    if (ptr != 0) delete(ptr);\n    ptr = 0;\n  }\n\n  private native long newFromAsset(Object assetManager, OfflineTtsConfig config);\n\n  private native long newFromFile(OfflineTtsConfig config);\n\n  private native void delete(long ptr);\n\n  private native int getSampleRate(long ptr);\n\n  private native Object[] generateImpl(long ptr, String text, int sid, float speed);\n}\n', 'OfflineTtsConfig.java': 'package com.k2fsa.sherpa.onnx;\n\npublic class OfflineTtsConfig {\n  public OfflineTtsModelConfig model = new OfflineTtsModelConfig();\n  public String ruleFsts = "";\n  public String ruleFars = "";\n  public int maxNumSentences = 1;\n  public float silenceScale = 0.2f;\n}\n', 'OfflineTtsKittenModelConfig.java': 'package com.k2fsa.sherpa.onnx;\n\npublic class OfflineTtsKittenModelConfig {\n  public String model = "";\n  public String voices = "";\n  public String tokens = "";\n  public String dataDir = "";\n  public float lengthScale = 1.0f;\n}\n', 'OfflineTtsKokoroModelConfig.java': 'package com.k2fsa.sherpa.onnx;\n\npublic class OfflineTtsKokoroModelConfig {\n  public String model = "";\n  public String voices = "";\n  public String tokens = "";\n  public String dataDir = "";\n  public String lexicon = "";\n  public String lang = "";\n  public String dictDir = "";\n  public float lengthScale = 1.0f;\n}\n', 'OfflineTtsMatchaModelConfig.java': 'package com.k2fsa.sherpa.onnx;\n\npublic class OfflineTtsMatchaModelConfig {\n  public String acousticModel = "";\n  public String vocoder = "";\n  public String lexicon = "";\n  public String tokens = "";\n  public String dataDir = "";\n  public String dictDir = "";\n  public float noiseScale = 1.0f;\n  public float lengthScale = 1.0f;\n}\n', 'OfflineTtsModelConfig.java': 'package com.k2fsa.sherpa.onnx;\n\npublic class OfflineTtsModelConfig {\n  public OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();\n  public OfflineTtsMatchaModelConfig matcha = new OfflineTtsMatchaModelConfig();\n  public OfflineTtsKokoroModelConfig kokoro = new OfflineTtsKokoroModelConfig();\n  public OfflineTtsKittenModelConfig kitten = new OfflineTtsKittenModelConfig();\n  public int numThreads = 1;\n  public boolean debug = false;\n  public String provider = "cpu";\n}\n', 'OfflineTtsVitsModelConfig.java': 'package com.k2fsa.sherpa.onnx;\n\n// Campos lidos pelo motor nativo (sherpa-onnx 1.12.23) pelo nome: não renomear.\npublic class OfflineTtsVitsModelConfig {\n  public String model = "";\n  public String lexicon = "";\n  public String tokens = "";\n  public String dataDir = "";\n  public String dictDir = "";\n  public float noiseScale = 0.667f;\n  public float noiseScaleW = 0.8f;\n  public float lengthScale = 1.0f;\n}\n'}
+for nome, codigo in PONTE.items():
+    open(os.path.join(pasta_java, nome), "w", encoding="utf-8").write(codigo)
+
+def baixar(url, tentativas=3):
+    for i in range(tentativas):
+        try:
+            return urllib.request.urlopen(url, timeout=300).read()
+        except Exception as e:
+            erro = e
+    raise erro
+
+try:
+    # bibliotecas nativas do motor (só celulares ARM)
+    for abi in ["arm64-v8a", "armeabi-v7a"]:
+        os.makedirs("app/src/main/jniLibs/" + abi, exist_ok=True)
+    aar = zipfile.ZipFile(io.BytesIO(baixar(
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v%s/sherpa-onnx-%s.aar" % (SHERPA, SHERPA))))
+    for n in aar.namelist():
+        partes = n.split("/")
+        if len(partes) == 3 and partes[0] == "jni" and partes[1] in ("arm64-v8a", "armeabi-v7a") \
+                and partes[2] in ("libsherpa-onnx-jni.so", "libonnxruntime.so"):
+            open("app/src/main/jniLibs/%s/%s" % (partes[1], partes[2]), "wb").write(aar.read(n))
+    # a voz: modelo + tokens + dados de pronúncia (só o português, para o app não engordar)
+    destino = "app/src/main/assets/voz-propria"
+    shutil.rmtree(destino, ignore_errors=True)
+    os.makedirs(destino + "/espeak-ng-data", exist_ok=True)
+    tar = tarfile.open(fileobj=io.BytesIO(baixar(
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-pt_BR-cadu-medium.tar.bz2")), mode="r:bz2")
+    for m in tar.getmembers():
+        if not m.isfile():
+            continue
+        rel = m.name.split("/", 1)[1] if "/" in m.name else m.name
+        if rel.endswith(".onnx"):
+            alvo = destino + "/modelo.onnx"
+        elif rel == "tokens.txt":
+            alvo = destino + "/tokens.txt"
+        elif rel.startswith("espeak-ng-data/"):
+            nome = rel.split("/")[-1]
+            if nome.endswith("_dict") and nome != "pt_dict":
+                continue
+            alvo = destino + "/" + rel
+        else:
+            continue
+        if ".." in alvo:
+            continue
+        os.makedirs(os.path.dirname(alvo), exist_ok=True)
+        open(alvo, "wb").write(tar.extractfile(m).read())
+    print("Voz própria pronta:", os.path.getsize(destino + "/modelo.onnx") // 1048576, "MB")
+except Exception as e:
+    # sem a voz o app funciona igual (usa ElevenLabs ou Google): só avisa
+    shutil.rmtree("app/src/main/assets/voz-propria", ignore_errors=True)
+    for abi in ["arm64-v8a", "armeabi-v7a"]:
+        for lib in ["libsherpa-onnx-jni.so", "libonnxruntime.so"]:
+            try:
+                os.remove("app/src/main/jniLibs/%s/%s" % (abi, lib))
+            except OSError:
+                pass
+    print("::warning::Não baixei a voz própria (o ULTRON usa a voz reserva):", e)
+
+# o modelo vai sem compressão (carrega rápido) e as bibliotecas comprimidas (APK menor)
+g = open("app/build.gradle", encoding="utf-8").read()
+if "noCompress 'onnx'" not in g:
+    g = g.replace("    compileOptions {", """    androidResources { noCompress 'onnx' }
+    packaging { jniLibs { useLegacyPackaging true } }
+    compileOptions {""", 1)
+    open("app/build.gradle", "w", encoding="utf-8").write(g)
+print("Gradle com voz própria:", "noCompress 'onnx'" in g)
