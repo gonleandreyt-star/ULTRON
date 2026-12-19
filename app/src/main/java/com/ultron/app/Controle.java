@@ -1,6 +1,7 @@
 package com.ultron.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
@@ -22,6 +23,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -58,6 +60,7 @@ public class Controle extends AccessibilityService {
   @Override
   public void onAccessibilityEvent(AccessibilityEvent e) {
     ultimoEvento = SystemClock.uptimeMillis(); // usado para saber quando a tela parou de mudar
+    if (Demonstracao.gravando) Demonstracao.evento(this, e);
   }
 
   @Override
@@ -401,6 +404,142 @@ public class Controle extends AccessibilityService {
       s.performGlobalAction(GLOBAL_ACTION_BACK);
       esperar(350);
     }
+  }
+
+  // ---------- aprender por demonstração (Demonstracao.java) ----------
+  /** Liga ou desliga os eventos de toque e digitação: só ficam ligados enquanto grava, para não pesar. */
+  static boolean gravarEventos(boolean ligar) {
+    Controle s = ativo;
+    if (s == null) return false;
+    try {
+      AccessibilityServiceInfo info = s.getServiceInfo();
+      int extras = AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+          | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+      if (ligar) info.eventTypes |= extras;
+      else info.eventTypes &= ~extras;
+      s.setServiceInfo(info);
+      return true;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  static void irParaInicio() {
+    Controle s = ativo;
+    if (s != null) s.performGlobalAction(GLOBAL_ACTION_HOME);
+  }
+
+  /** O pacote do app que está na frente agora (null se não souber). */
+  static String appNaFrente() {
+    Controle s = ativo;
+    if (s == null) return null;
+    AccessibilityNodeInfo r = s.getRootInActiveWindow();
+    return r == null || r.getPackageName() == null ? null : r.getPackageName().toString();
+  }
+
+  /** Repete um passo gravado (tocar, segurar ou digitar). Devolve null se deu certo, ou o motivo da falha. */
+  static String repetir(JSONObject p, long limiteMs) {
+    Controle s = ativo;
+    if (s == null) return "o controle de apps está desligado";
+    String tipo = p.optString("tipo");
+    boolean digitar = tipo.equals("digitar");
+    long comeco = SystemClock.uptimeMillis();
+    int rolagens = 0;
+    while (SystemClock.uptimeMillis() - comeco < limiteMs) {
+      AccessibilityNodeInfo n = acharGravado(s, p, digitar);
+      if (n != null) {
+        if (digitar) {
+          Bundle b = new Bundle();
+          b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, p.optString("texto"));
+          if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) {
+            n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            esperar(250);
+            if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "o campo não aceitou o texto";
+          }
+        } else if (!clicar(s, n, tipo.equals("segurar"))) {
+          return "o app não aceitou o toque em " + rotulo(p);
+        }
+        esperarCalma();
+        return null;
+      }
+      esperar(200);
+      // não apareceu: depois de 1,5 s procura rolando a tela (3 para baixo, depois 3 para cima)
+      if (SystemClock.uptimeMillis() - comeco > 1500 && rolagens < 6) {
+        rolarAlgo(s, rolagens < 3);
+        rolagens++;
+        esperarCalma();
+      }
+    }
+    // último recurso, só para toques sem nome nenhum: o mesmo ponto da tela
+    if (!digitar && p.has("x") && p.optString("id").isEmpty() && p.optString("texto").isEmpty()
+        && p.optString("desc").isEmpty()) {
+      int[] tam = tamanhoTela(s);
+      Path caminho = new Path();
+      caminho.moveTo((float) (tam[0] * p.optDouble("x")), (float) (tam[1] * p.optDouble("y")));
+      if (gesto(s, caminho, tipo.equals("segurar") ? 900 : 80)) {
+        esperarCalma();
+        return null;
+      }
+    }
+    return "não achei " + rotulo(p) + " na tela";
+  }
+
+  private static String rotulo(JSONObject p) {
+    String r = !p.optString("texto").isEmpty() && !p.optString("tipo").equals("digitar") ? p.optString("texto")
+        : !p.optString("desc").isEmpty() ? p.optString("desc") : !p.optString("dica").isEmpty() ? p.optString("dica")
+        : p.optString("id").replaceFirst("^.*:id/", "");
+    return r.isEmpty() ? "o botão" : "'" + r + "'";
+  }
+
+  private static AccessibilityNodeInfo acharGravado(Controle s, JSONObject p, boolean digitar) {
+    String id = p.optString("id");
+    String texto = digitar ? "" : chave(p.optString("texto"));
+    String desc = chave(p.optString("desc"));
+    String dica = chave(p.optString("dica"));
+    AccessibilityNodeInfo melhor = null;
+    int nota = 0;
+    AccessibilityNodeInfo raiz = s.getRootInActiveWindow();
+    if (raiz == null) return null;
+    List<AccessibilityNodeInfo> todos = new ArrayList<>();
+    juntar(raiz, todos, 0);
+    for (AccessibilityNodeInfo n : todos) {
+      if (digitar && !n.isEditable()) continue;
+      String nid = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+      String nt = chave(limpar(n.getText()));
+      String nd = chave(limpar(n.getContentDescription()));
+      int v = 0;
+      boolean temNome = !texto.isEmpty() || !desc.isEmpty();
+      boolean nomeBate = (!texto.isEmpty() && (texto.equals(nt) || texto.equals(nd)))
+          || (!desc.isEmpty() && (desc.equals(nd) || desc.equals(nt)));
+      if (temNome && !nomeBate) continue; // o nome tem que bater: evita tocar no lugar errado
+      if (nomeBate) v += 3;
+      if (!id.isEmpty() && id.equals(nid)) v += 4;
+      else if (!id.isEmpty() && !temNome && !digitar) continue;
+      if (digitar) {
+        String nh = Build.VERSION.SDK_INT >= 26 ? chave(limpar(n.getHintText())) : "";
+        if (!dica.isEmpty() && dica.equals(nh)) v += 3;
+        if (n.isFocused()) v += 1;
+        if (v == 0 && (!id.isEmpty() || !dica.isEmpty())) continue;
+        v += 1;
+      }
+      if (v > nota) {
+        nota = v;
+        melhor = n;
+      }
+    }
+    return melhor;
+  }
+
+  private static boolean rolarAlgo(Controle s, boolean paraBaixo) {
+    AccessibilityNodeInfo raiz = s.getRootInActiveWindow();
+    if (raiz == null) return false;
+    List<AccessibilityNodeInfo> todos = new ArrayList<>();
+    juntar(raiz, todos, 0);
+    for (AccessibilityNodeInfo n : todos) {
+      if (n.isScrollable() && n.performAction(paraBaixo ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+          : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true;
+    }
+    return false;
   }
 
   // ---------- ajudantes ----------
