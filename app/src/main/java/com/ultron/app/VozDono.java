@@ -1,10 +1,15 @@
 package com.ultron.app;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -38,8 +43,11 @@ public class VozDono {
   private static final Pattern STATUS = Pattern.compile(
       "\\b(como (esta|ta) a (voz do dono|trava de voz)|voce (reconhece|conhece) minha voz)\\b");
 
+  private static final long TREINO_MAX = 3 * 60 * 1000L; // treino esquecido não trava o modo escuta
+  private static final int NOTIF = 4444;
   private static SpeakerModel locutor;
   private static boolean tentou = false;
+  private static String erroModelo = "";
 
   private static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("jarvis", Context.MODE_PRIVATE);
@@ -50,7 +58,17 @@ public class VozDono {
   }
 
   private static int treino(Context c) {
-    return prefs(c).getInt("voz_treino", 0);
+    int t = prefs(c).getInt("voz_treino", 0);
+    if (t > 0 && System.currentTimeMillis() - prefs(c).getLong("voz_treino_desde", 0) > TREINO_MAX) {
+      prefs(c).edit().putInt("voz_treino", 0).remove("voz_amostras").putString("voz_debug", "o treino passou do tempo").apply();
+      notificarTreino(c, -1);
+      return 0;
+    }
+    return t;
+  }
+
+  private static void debug(Context c, String o) {
+    prefs(c).edit().putString("voz_debug", o).apply();
   }
 
   // ---------- usado pelo modo escuta (Escuta.java, via transformar.py) ----------
@@ -75,8 +93,10 @@ public class VozDono {
         pronto.createNewFile();
       }
       locutor = new SpeakerModel(pasta.getAbsolutePath());
-    } catch (Exception e) {
+    } catch (Throwable e) {
       locutor = null;
+      erroModelo = String.valueOf(e.getMessage());
+      tentou = false; // tenta de novo na próxima vez
     }
     return locutor;
   }
@@ -85,18 +105,29 @@ public class VozDono {
   static boolean permite(Context c, String json) {
     boolean treinando = treino(c) > 0;
     if (!ligada(c) && !treinando) return true;
-    if (modelo(c) == null) return !treinando; // sem o modelo de voz no app: não dá para travar
+    if (modelo(c) == null) { // sem o modelo de voz: não dá para travar
+      debug(c, "o modelo de voz não carregou (" + erroModelo + ")");
+      return !treinando;
+    }
     float[] v;
     try {
-      JSONArray a = new JSONObject(json).optJSONArray("spk");
-      if (a == null) return false; // resultado parcial: espera o final, que traz a voz
+      JSONObject o = new JSONObject(json);
+      JSONArray a = o.optJSONArray("spk");
+      if (a == null) { // resultado parcial: espera o final, que traz a voz
+        if (o.has("text")) debug(c, "ouvi o nome, mas sem a impressão de voz");
+        else debug(c, "ouvi o nome, esperando o fim da palavra");
+        return false;
+      }
       v = new float[a.length()];
       for (int i = 0; i < v.length; i++) v[i] = (float) a.getDouble(i);
     } catch (Exception e) {
       return false;
     }
     if (treinando) {
-      if (System.currentTimeMillis() < prefs(c).getLong("voz_treino_desde", 0)) return false;
+      if (System.currentTimeMillis() < prefs(c).getLong("voz_treino_inicio", 0)) {
+        debug(c, "ouvi o nome antes de eu terminar de falar");
+        return false;
+      }
       guardarAmostra(c, v);
       return false;
     }
@@ -118,9 +149,12 @@ public class VozDono {
     String amostras = p.getString("voz_amostras", "");
     amostras = amostras.isEmpty() ? texto(v) : amostras + ";" + texto(v);
     int falta = treino(c) - 1;
-    p.edit().putString("voz_amostras", amostras).putInt("voz_treino", falta).apply();
-    apito(falta == 0 ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP);
+    p.edit().putString("voz_amostras", amostras).putInt("voz_treino", falta)
+        .putString("voz_debug", "amostra " + (AMOSTRAS - falta) + " gravada").apply();
+    apito(c, falta == 0 ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP);
+    notificarTreino(c, AMOSTRAS - falta);
     if (falta > 0) return;
+    notificarTreino(c, -1);
     // terminou: o centro é a média; a margem sai de quão parecidas as amostras são entre si
     String[] partes = amostras.split(";");
     float[] centro = null;
@@ -150,10 +184,14 @@ public class VozDono {
   static String comando(Context c, String fala) {
     String t = Abridor.normalizar(fala.trim());
     if (STATUS.matcher(t).find()) {
+      int falta = treino(c);
+      String ultimo = prefs(c).getString("voz_debug", "nada ainda");
+      if (falta > 0) return "Estou gravando sua voz, chefe: " + (AMOSTRAS - falta) + " de " + AMOSTRAS + " amostras. "
+          + "O modo escuta está " + (Escuta.ligada(c) ? "ligado" : "DESLIGADO") + ". Último sinal: " + ultimo + ".";
       if (!ligada(c)) return "A trava de voz está desligada: qualquer um pode me chamar, chefe. Diga: aprende minha voz.";
       return String.format(Locale.ROOT, "Só obedeço a sua voz, chefe. Exigência de %d%%; a última voz que me chamou "
-          + "bateu %d%%.", Math.round(prefs(c).getFloat("voz_limite", 0.5f) * 100),
-          Math.round(prefs(c).getFloat("voz_ultima", 0f) * 100));
+          + "bateu %d%%. Último sinal: %s.", Math.round(prefs(c).getFloat("voz_limite", 0.5f) * 100),
+          Math.round(prefs(c).getFloat("voz_ultima", 0f) * 100), prefs(c).getString("voz_debug", "nada"));
     }
     if (ESQUECER.matcher(t).find()) {
       prefs(c).edit().remove("voz_centro").remove("voz_amostras").putBoolean("voz_dono", false).putInt("voz_treino", 0).apply();
@@ -174,9 +212,11 @@ public class VozDono {
       return "Trava de voz ligada. Só acordo com você, chefe.";
     }
     if (!Escuta.ligada(c)) return "Primeiro ligue o modo escuta, chefe: diga ativa a escuta. Depois peça de novo.";
-    prefs(c).edit().putInt("voz_treino", AMOSTRAS).remove("voz_amostras")
-        .putLong("voz_treino_desde", System.currentTimeMillis() + 9000).apply();
+    long agora = System.currentTimeMillis();
+    prefs(c).edit().putInt("voz_treino", AMOSTRAS).remove("voz_amostras").putString("voz_debug", "treino começou")
+        .putLong("voz_treino_desde", agora).putLong("voz_treino_inicio", agora + 8000).apply();
     reiniciarEscuta(c);
+    notificarTreino(c, 0);
     // a fala não usa o meu nome, para eu não gravar a minha própria voz
     return "Vamos gravar sua voz, chefe. Quando eu parar de falar, diga meu nome " + AMOSTRAS
         + " vezes, com uma pausa entre cada. Eu apito a cada uma.";
@@ -220,9 +260,39 @@ public class VozDono {
     }
   }
 
-  private static void apito(int tom) {
+  /** Notificação com a contagem: "Voz do dono: 2 de 6". -1 tira. */
+  private static void notificarTreino(Context c, int feitas) {
     try {
-      ToneGenerator g = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80);
+      NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm == null) return;
+      if (feitas < 0) {
+        nm.cancel(NOTIF);
+        return;
+      }
+      nm.createNotificationChannel(new NotificationChannel("ultron_voz", "ULTRON voz do dono", NotificationManager.IMPORTANCE_LOW));
+      nm.notify(NOTIF, new Notification.Builder(c, "ultron_voz")
+          .setContentTitle("Gravando sua voz: " + feitas + " de " + AMOSTRAS)
+          .setContentText("Diga o nome do ULTRON, com uma pausa entre cada vez.")
+          .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+          .setProgress(AMOSTRAS, feitas, false)
+          .setOngoing(true)
+          .build());
+    } catch (Exception ignorado) {
+      // sem notificação
+    }
+  }
+
+  /** Apito no volume de mídia (toca até no silencioso) e uma vibrada curta. */
+  private static void apito(Context c, int tom) {
+    try {
+      Vibrator v = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+      if (v != null) v.vibrate(VibrationEffect.createOneShot(tom == ToneGenerator.TONE_PROP_ACK ? 400 : 120,
+          VibrationEffect.DEFAULT_AMPLITUDE));
+    } catch (Exception ignorado) {
+      // sem vibração
+    }
+    try {
+      ToneGenerator g = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
       g.startTone(tom, 180);
       new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(g::release, 400);
     } catch (Exception ignorado) {
