@@ -365,7 +365,12 @@ public class Proativo extends BroadcastReceiver {
     };
     UI.postDelayed(terminar, 25000); // segurança: o Android não espera para sempre
     UI.post(() -> {
-      if (Voz.ativa(c)) {
+      if (VozPropria.ativa(c)) {
+        VozPropria.falar(c, texto, false, terminar, () -> {
+          if (Voz.ativa(c)) Voz.falar(c, texto, terminar, motivo -> falarGoogle(c, texto, terminar));
+          else falarGoogle(c, texto, terminar);
+        });
+      } else if (Voz.ativa(c)) {
         Voz.falar(c, texto, terminar, motivo -> falarGoogle(c, texto, terminar));
       } else {
         falarGoogle(c, texto, terminar);

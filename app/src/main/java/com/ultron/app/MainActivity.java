@@ -97,6 +97,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     tela = new Tela(this);
     setContentView(tela.raiz);
     setStatus(PRONTO);
+    VozPropria.aquecer(this); // carrega a voz própria em segundo plano
     saudar();
     chamadoDeVoz(getIntent());
     if (AvisoService.RESPONDER.equals(getIntent().getAction())) {
@@ -836,9 +837,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     ouvirDepois = false;
     if (tts != null) tts.stop();
     Voz.parar();
+    VozPropria.parar();
   }
 
   private void falar(String texto) {
+    if (VozPropria.ativa(this)) { // a voz dele mesmo, offline
+      tela.reator.estado(Reator.FALANDO);
+      VozPropria.falar(this, texto, despertando, this::acabouDeFalar, () -> falarSemPropria(texto));
+      return;
+    }
+    falarSemPropria(texto);
+  }
+
+  private void falarSemPropria(String texto) {
     if (!Voz.ativa(this)) {
       falarGoogle(texto);
       return;
@@ -918,6 +929,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     String frase = Despertar.frase(tentativasDespertar);
     balao(frase, false, false);
     ouvirDepois = true;
+    if (VozPropria.ativa(this)) {
+      tela.reator.estado(Reator.FALANDO);
+      VozPropria.falar(this, frase, true, this::acabouDeFalar, () -> despertarGoogle(frase));
+    } else {
+      despertarGoogle(frase);
+    }
+  }
+
+  private void despertarGoogle(String frase) {
     if (ttsPronto) {
       tela.reator.estado(Reator.FALANDO);
       tts.setLanguage(new Locale("pt", "BR"));
