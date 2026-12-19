@@ -37,7 +37,9 @@ public class Cerebro {
       + "aprende isso (grava o chefe fazendo uma tarefa) | quais rotinas você sabe | <nome da rotina> | "
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
-      + "quem ligou | "
+      + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
+      + "sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
       + "Se o chefe quiser que você olhe algo pela câmera, diga para ele falar 'o que é isso' com a câmera apontada. "
@@ -122,6 +124,8 @@ public class Cerebro {
   static String protocolo(Context c, String fala) {
     String agora = Proativo.agora(c, fala);
     if (agora != null) return agora;
+    String missao = Missao.pedido(c, fala);
+    if (missao != null) return missao;
     String t = Abridor.normalizar(fala.trim());
     if (CRIAR.matcher(t).find() || APAGAR.matcher(t).find()) return null;
     Matcher m = RODAR.matcher(t);
@@ -179,6 +183,14 @@ public class Cerebro {
     Matcher m;
     String rotina = Demonstracao.comando(c, orig);
     if (rotina != null) return rotina;
+    String traducao = Tradutor.comando(c, orig);
+    if (traducao != null) return traducao;
+    String agenda = Agenda.comando(c, orig);
+    if (agenda != null) return agenda;
+    String fantasma = Fantasma.comando(c, orig);
+    if (fantasma != null) return fantasma;
+    String missoes = Missao.comando(c, orig);
+    if (missoes != null) return missoes;
     String rapido = Rapido.comando(c, orig);
     if (rapido != null) return rapido;
     String voz = VozDono.comando(c, orig);

@@ -129,7 +129,7 @@ public class Porteiro extends CallScreeningService {
     @Override
     public void onReceive(Context contexto, Intent i) {
       Context c = contexto.getApplicationContext();
-      if (!ligado(c) || i == null || !TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(i.getAction())) return;
+      if ((!ligado(c) && !Fantasma.ativo(c)) || i == null || !TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(i.getAction())) return;
       String estado = i.getStringExtra(TelephonyManager.EXTRA_STATE);
       @SuppressWarnings("deprecation")
       String num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER);
@@ -140,6 +140,10 @@ public class Porteiro extends CallScreeningService {
         if (n.equals(p.getString("chamada_num", "")) && p.getBoolean("chamada_tocando", false)) return;
         p.edit().putString("chamada_num", n).putBoolean("chamada_tocando", true).putBoolean("chamada_atendeu", false).apply();
         String nome = contato(c, n);
+        if (Fantasma.ativo(c)) {
+          Fantasma.ligou(c, nome != null ? nome : "o número " + falavel(nacional(n)));
+          return;
+        }
         if (nome != null) anunciar(c, "Chefe, " + nome + " está ligando.");
       } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(estado)) {
         p.edit().putBoolean("chamada_atendeu", true).apply();

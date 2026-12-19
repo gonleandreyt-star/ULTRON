@@ -172,10 +172,10 @@ public class Proativo extends BroadcastReceiver {
           + "para carregar. Termine com um boa noite com a sua ironia. Se algo falhar, pule sem comentar.";
     }
     return "[Resumo da manhã, pedido automático do ULTRON] Monte o resumo da manhã do chefe. Use executar_comandos com "
-        + "'que dia é hoje', 'como está o tempo hoje', 'o que eu perdi' e 'quais as notícias de hoje', e consultar_financas "
+        + "'que dia é hoje', 'o que eu tenho hoje', 'minhas missões', 'como está o tempo hoje', 'o que eu perdi' e 'quais as notícias de hoje', e consultar_financas "
         + "com periodo ontem e tipo gastos. Depois fale tudo num texto corrido de no máximo 6 frases curtas: um bom dia "
         + "com a sua personalidade, o dia, o tempo (avise se vai chover), as mensagens que importam (não leia avisos de "
-        + "banco um por um), quanto ele gastou ontem e as 2 notícias mais relevantes. Se algo falhar, pule sem comentar.";
+        + "banco um por um), os compromissos de hoje, as missões em andamento (com o próximo passo), quanto ele gastou ontem e as 2 notícias mais relevantes. Se algo falhar, pule sem comentar.";
   }
 
   // ---------- agendamento ----------
@@ -246,6 +246,8 @@ public class Proativo extends BroadcastReceiver {
       case Intent.ACTION_MY_PACKAGE_REPLACED:
         agendar(c);
         Mente.agendar(c);
+        Agenda.reagendar(c);
+        Missao.agendarCobranca(c);
         // depois de reiniciar, o Android não deixa ligar o microfone sozinho: um toque resolve
         if (Intent.ACTION_BOOT_COMPLETED.equals(acao) && Escuta.ligada(c)) {
           notificar(c, 44, "ULTRON reiniciado", "Toque para eu voltar a ouvir quando você disser Ultron.",
@@ -325,7 +327,8 @@ public class Proativo extends BroadcastReceiver {
   /** Silencioso, vibrar ou em ligação. */
   static boolean silencioso(Context c) {
     AudioManager som = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-    return som != null && (som.getRingerMode() != AudioManager.RINGER_MODE_NORMAL || som.getMode() != AudioManager.MODE_NORMAL);
+    return Fantasma.ativo(c)
+        || (som != null && (som.getRingerMode() != AudioManager.RINGER_MODE_NORMAL || som.getMode() != AudioManager.MODE_NORMAL));
   }
 
   /** Para os alertas: silencioso, em ligação ou de madrugada (23h às 7h) não fala. */

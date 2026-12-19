@@ -62,6 +62,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   private static final int REQ_CAMERA = 10;    // permissão da câmera
   private static final String PRONTO = "Toque no holograma ou diga Ultron";
 
+  private String idiomaOuvir = "pt-BR"; // o tradutor troca o idioma de ouvir a cada vez
   static volatile boolean aberta = false; // a mente própria não atrapalha quando o chefe está aqui
   private final Handler ui = new Handler(Looper.getMainLooper());
   private SharedPreferences prefs;
@@ -251,7 +252,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   private void ouvirComJanela() {
     Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, idiomaOuvir);
     i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Pode falar, senhor");
     try {
       Escuta.pausar(this);
@@ -362,6 +363,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     pararFala();
     balao(texto, true, false);
+    // tradutor ao vivo: cada fala vira a outra língua
+    if (Tradutor.ativo && !Tradutor.ehComando(texto)) {
+      traduzirVez(texto);
+      return;
+    }
     // olhos: "o que é isso?", "lê isso pra mim"
     if (Visao.pedido(texto)) {
       olhar(texto);
@@ -381,7 +387,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     if (!Localizacao.reconhece(this, texto) && !Informacoes.reconhece(texto)) {
       String local = comandoLocal(texto);
       if (local != null) {
+        boolean tradutorAntes = Tradutor.ativo;
         responder(local);
+        idiomaOuvir = Tradutor.idiomaDaVez();
+        if (Tradutor.ativo && !tradutorAntes) ouvirDepois = true; // o tradutor começa ouvindo você
         return;
       }
     }
@@ -543,7 +552,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       }
       final Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
       i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-      i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+      i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, idiomaOuvir);
       i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
       i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
       Escuta.pausar(this);
@@ -816,6 +825,50 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       return;
     }
     tela.reator.estado(Reator.FALANDO);
+    tts.setLanguage(new Locale("pt", "BR"));
     tts.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+  }
+
+  // ---------- TRADUTOR AO VIVO ----------
+  private void traduzirVez(String texto) {
+    final boolean doPortugues = Tradutor.vezPortugues;
+    ocupado = true;
+    setStatus("Traduzindo…");
+    tela.reator.estado(Reator.PENSANDO);
+    final String k = chave();
+    new Thread(() -> {
+      String r = null, erro = null;
+      try {
+        r = Tradutor.traduzir(k, texto, doPortugues);
+      } catch (Exception e) {
+        erro = e.getMessage() == null ? "a tradução falhou" : e.getMessage();
+      }
+      final String traducao = r, er = erro;
+      ui.post(() -> {
+        ocupado = false;
+        setStatus(PRONTO);
+        if (traducao == null) {
+          balao("Não consegui traduzir: " + er + ". Repita, chefe.", false, true);
+          tela.reator.estado(Reator.PARADO);
+          return;
+        }
+        balao(traducao, false, false);
+        // fala no idioma de quem vai ouvir e depois ouve a outra pessoa no idioma dela
+        Tradutor.vezPortugues = !doPortugues;
+        idiomaOuvir = Tradutor.idiomaDaVez();
+        ouvirDepois = true;
+        if (!ttsPronto) {
+          acabouDeFalar();
+          return;
+        }
+        tela.reator.estado(Reator.FALANDO);
+        int ok = tts.setLanguage(doPortugues ? Tradutor.local : new Locale("pt", "BR"));
+        if (ok == TextToSpeech.LANG_MISSING_DATA || ok == TextToSpeech.LANG_NOT_SUPPORTED) {
+          balao("A voz em " + Tradutor.nome + " não está instalada no celular. Instale em Configurações, Idiomas, "
+              + "Saída de texto para fala.", false, true);
+        }
+        tts.speak(traducao, TextToSpeech.QUEUE_FLUSH, null, "traducao");
+      });
+    }).start();
   }
 }

@@ -76,6 +76,10 @@ public class RespostaAuto {
     try {
       final Context c = contexto.getApplicationContext();
       anotar(c, pacote, quem, "Ela/Ele: " + texto); // a conversa fica guardada mesmo com as respostas desligadas
+      if (Fantasma.ativo(c)) { // modo fantasma: uma resposta curta por pessoa e anota quem procurou
+        Fantasma.chegou(c, sbn, quem, acao);
+        return;
+      }
       if (!ligada(c) || acao == null || MIDIA.matcher(texto.trim()).find()) return;
       Bundle ex = sbn.getNotification().extras;
       boolean grupo = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
