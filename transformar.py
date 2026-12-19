@@ -378,3 +378,16 @@ for nome in [".Ambiente$Checar", ".Rotina$Aviso"]:
     </application>""" % nome, 1)
 open(manifesto, "w", encoding="utf-8").write(m)
 print("Ambiente e rotina no manifesto:", m.count(".Ambiente$Checar"), m.count(".Rotina$Aviso"))
+
+# ---------- chamado que não abre: notificação de reserva e volta a ouvir mais rápido ----------
+escuta = "app/src/main/java/com/ultron/app/Escuta.java"
+if os.path.exists(escuta):
+    e = open(escuta, encoding="utf-8").read()
+    if "Chamado.ouviuONome" not in e:
+        e = e.replace("""    pausada = true;
+    parar();""", """    pausada = true;
+    parar();
+    Chamado.ouviuONome(this);""", 1)
+        e = e.replace("    }, 30000);", "    }, 12000);", 1)
+        open(escuta, "w", encoding="utf-8").write(e)
+    print("Chamado no modo escuta:", e.count("Chamado.ouviuONome"), e.count("12000"))
