@@ -267,3 +267,29 @@ open("app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", "w", encoding="utf-8"
 </adaptive-icon>
 """)
 print("Ícone novo do ULTRON (holograma) gravado")
+
+# ---------- detector de esquecimento e pergunta do dia ----------
+m = open(manifesto, encoding="utf-8").read()
+for perm in ["android.permission.ACCESS_WIFI_STATE", "android.permission.ACCESS_NETWORK_STATE",
+             "android.permission.BLUETOOTH_CONNECT"]:
+    if '"%s"' % perm not in m:
+        m = m.replace("<queries>", '<uses-permission android:name="%s" />\n    <queries>' % perm, 1)
+if '"android.permission.BLUETOOTH"' not in m:
+    m = m.replace("<queries>", '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n    <queries>', 1)
+if ".Lembrador$Bt" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Lembrador$Bt"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+    </application>""", 1)
+if ".Pergunta$Hora" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Pergunta$Hora"
+            android:exported="false" />
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+print("Esquecimento e pergunta no manifesto:", m.count(".Lembrador$Bt"), m.count(".Pergunta$Hora"))
