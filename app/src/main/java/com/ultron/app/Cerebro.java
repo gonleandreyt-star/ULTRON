@@ -201,6 +201,16 @@ public class Cerebro {
     if (wifi != null) return wifi;
     String rastreio = Rastreio.comando(c, orig);
     if (rastreio != null) return rastreio;
+    String delivery = Delivery.comando(c, orig);
+    if (delivery != null) return delivery;
+    String operacao = Operacao.comando(c, orig); // antes da Missao: "missão autônoma" é dela
+    if (operacao != null) return operacao;
+    String copiloto = Copiloto.comando(c, orig);
+    if (copiloto != null) return copiloto;
+    String rede = Rede.comando(c, orig);
+    if (rede != null) return rede;
+    String dossie = Dossie.comando(c, orig);
+    if (dossie != null) return dossie;
     String checkup = Checkup.comando(c, orig);
     if (checkup != null) return checkup;
     String notificacoes = Notificacoes.comando(c, orig);

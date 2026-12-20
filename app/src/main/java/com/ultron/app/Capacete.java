@@ -57,7 +57,7 @@ public class Capacete extends Activity {
   private static final String U = "^(?:(?:ultron|jarvis)[,\\s]+)?(?:por favor[,\\s]+)?";
   private static final Pattern ABRIR = Pattern.compile(U + "(?:modo capacete|ativa (?:o )?(?:modo )?capacete|liga (?:o )?(?:modo )?capacete|"
       + "abre (?:o )?capacete|capacete|escaneia (?:tudo|o ambiente|a sala|o lugar)|modo hud|hud da camera)"
-      + "(?: (?:de |da |do |no |modo |em modo )?(traducao|traduz|preco|precos|perigo|perigos|texto|textos))?[.!]*$");
+      + "(?: (?:de |da |do |no |modo |em modo )?(traducao|traduz|preco|precos|perigo|perigos|texto|textos|narrador|narrando|narra|guia))?[.!]*$");
   private static final String[] MODELOS = {"gemini-3.1-flash-lite", "gemini-2.5-flash"};
   private static final long INTERVALO = 4000;
 
@@ -79,10 +79,12 @@ public class Capacete extends Activity {
   static String comando(Context c, String fala) {
     Matcher m = ABRIR.matcher(Abridor.normalizar(fala.trim()));
     if (!m.find()) return null;
-    String modo = m.group(1) == null ? "" : m.group(1).startsWith("trad") || m.group(1).startsWith("text") ? "traducao"
+    String modo = m.group(1) == null ? "" : m.group(1).startsWith("narr") || m.group(1).equals("guia") ? "narrador"
+        : m.group(1).startsWith("trad") || m.group(1).startsWith("text") ? "traducao"
         : m.group(1).startsWith("prec") ? "preco" : "perigo";
     Intent i = new Intent(c, Capacete.class).putExtra("modo", modo).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     c.startActivity(i);
+    if (modo.equals("narrador")) return "Capacete online, modo narrador. Vou descrevendo o que aparecer e aviso de qualquer perigo.";
     return modo.isEmpty() ? "Capacete online, chefe. Aponte para o que quiser analisar."
         : "Capacete online, modo " + (modo.equals("traducao") ? "tradução" : modo.equals("preco") ? "preço" : "perigo") + ".";
   }
@@ -309,6 +311,7 @@ public class Capacete extends Activity {
           resumo = res;
           legenda.setText(res.isEmpty() ? "NADA RELEVANTE À VISTA." : res + "\n(toque para ouvir)");
         });
+        falarSozinho(alvos, res);
       } catch (Exception e) {
         String msg = e.getMessage() == null ? "" : e.getMessage();
         if (msg.contains("429") || msg.toLowerCase(Locale.ROOT).contains("quota")) {
@@ -322,6 +325,45 @@ public class Capacete extends Activity {
         hud.escaneando = false;
       }
     }).start();
+  }
+
+  // ---------- voz automática: perigo novo sempre é falado; no modo narrador, a cena nova também ----------
+  private String ultimoPerigo = "";
+  private long perigoEm = 0;
+  private String ultimaCena = "";
+  private volatile boolean falando = false;
+
+  private void falarSozinho(List<Alvo> alvos, String res) {
+    long agora = SystemClock.uptimeMillis();
+    String frase = null;
+    for (Alvo a : alvos) {
+      if (!a.alerta) continue;
+      String p = a.rotulo.toLowerCase(Locale.ROOT);
+      if (!p.equals(ultimoPerigo) || agora - perigoEm > 30000) {
+        ultimoPerigo = p;
+        perigoEm = agora;
+        frase = "Atenção: " + p + (a.info.isEmpty() ? "." : ". " + a.info + ".");
+      }
+      break;
+    }
+    if (frase == null && modo.equals("narrador") && !res.isEmpty() && !parecido(res, ultimaCena)) frase = res;
+    if (frase == null || falando) return;
+    ultimaCena = res;
+    falando = true;
+    final String dizer = frase;
+    ui.post(() -> Proativo.dizer(this, dizer, () -> falando = false));
+  }
+
+  /** Cenas quase iguais (mesmas palavras principais) não são repetidas. */
+  private static boolean parecido(String a, String b) {
+    if (b.isEmpty()) return false;
+    java.util.Set<String> pa = new java.util.HashSet<>(), pb = new java.util.HashSet<>();
+    for (String w : Abridor.normalizar(a).split("\\W+")) if (w.length() > 3) pa.add(w);
+    for (String w : Abridor.normalizar(b).split("\\W+")) if (w.length() > 3) pb.add(w);
+    if (pa.isEmpty()) return true;
+    int iguais = 0;
+    for (String w : pa) if (pb.contains(w)) iguais++;
+    return iguais * 10 >= pa.size() * 6;
   }
 
   private JSONObject perguntar(String jpeg) throws Exception {
