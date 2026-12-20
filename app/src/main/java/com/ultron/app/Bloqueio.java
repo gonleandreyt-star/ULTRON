@@ -29,8 +29,11 @@ import java.util.regex.Pattern;
 // Mostra o painel de barras com os apps que mais comeram seu tempo (precisa do "Acesso ao uso" uma vez).
 public class Bloqueio {
   private static final String U = "^(?:(?:ultron|jarvis)[,\\s]+)?(?:por favor[,\\s]+)?";
-  private static final Pattern BLOQUEAR = Pattern.compile(U + "(?:me )?(?:bloqueia|bloqueie|trava|trave|corta|corte)(?: o| a| do| da| de)? (.+?)"
-      + "(?: (?:por|durante) (\\d+|um|uma|duas|dois|tres|meia) ?(minutos?|min|horas?|h)| ate amanha| pelo resto do dia| hoje)?[.!]*$");
+  // "me bloqueia do Instagram até amanhã às 8 da noite", "bloqueia o TikTok e o YouTube por 2 horas",
+  // "bloqueia por 3 dias o Free Fire": o prazo pode vir antes ou depois do app (quem entende o prazo é o Prazo)
+  private static final Pattern BLOQUEAR = Pattern.compile(U + "(?:me )?(?:bloqueia|bloqueie|bloquear|trava|trave|corta|corte|deixa|deixe)(?: pra mim)?"
+      + "(?: ((?:por|durante|ate|pelo|pela|pelas|hoje)\\b.*?)(?= (?:o|a|os|as|do|da|dos|das) ))?(?: o| a| os| as| do| da| dos| das| de)? (.+?)"
+      + "(?: ((?:por|durante|ate|pelo|pela|pelas|hoje)\\b.*))?[.!]*$");
   private static final Pattern LIBERAR = Pattern.compile(U + "(?:me )?(?:desbloqueia|desbloqueie|libera|libere|destrava|destrave)(?: o| a| do| da| de)? (.+?)[.!]*$");
   private static final Pattern LISTA = Pattern.compile("\\b(?:quais|que) apps? (?:estao|tao|esta|ta) bloqueados?\\b|\\bapps bloqueados\\b");
   private static final Pattern TEMPO = Pattern.compile("\\btempo de tela(?: (?:de )?(hoje|da semana|dessa semana|desta semana|semanal))?\\b|"
@@ -77,7 +80,7 @@ public class Bloqueio {
       List<String> l = new ArrayList<>();
       for (Iterator<String> it = o.keys(); it.hasNext(); ) {
         String p = it.next();
-        l.add(nome(c, p) + " até " + hora(o.optLong(p)));
+        l.add(nome(c, p) + " até " + Prazo.descrever(o.optLong(p), System.currentTimeMillis()));
       }
       return "Bloqueados: " + String.join("; ", l) + ".";
     }
@@ -92,51 +95,46 @@ public class Bloqueio {
       return nome(c, p) + " liberado. Vou fingir que não vi você desistindo, chefe.";
     }
     if ((m = BLOQUEAR.matcher(t)).find()) {
-      String alvo = m.group(1).trim();
-      String p = acharApp(c, alvo);
-      if (p == null) {
-        // com tempo junto ("por 1 hora") é com certeza um app: avisa em vez de deixar o cérebro improvisar
-        if (m.group(2) != null || t.contains("ate amanha") || t.contains("resto do dia"))
-          return "Não achei o app " + alvo + " instalado, chefe. Fale o nome do jeito que aparece na tela inicial.";
+      String prazo = m.group(3) != null ? m.group(3) : m.group(1);
+      long agora = System.currentTimeMillis();
+      long ate = prazo == null ? agora + 3600000L : Prazo.fim(prazo, agora);
+      // vários apps: "o Instagram e o TikTok", "Instagram, TikTok e YouTube"
+      List<String> pacotes = new ArrayList<>();
+      List<String> faltam = new ArrayList<>();
+      String apps = m.group(2).replaceAll("\\s+(?:bloqueados?|travados?|fechados?)$", "");
+      if (t.matches(U + "(?:me )?deix[ae] .*") && apps.equals(m.group(2))) return null; // "deixa" sem "bloqueado" não é bloqueio
+      for (String parte : apps.split(",| e (?:o |a |do |da )?")) {
+        String alvo = parte.trim().replaceAll("^(?:o|a|do|da|os|as) ", "");
+        if (alvo.isEmpty()) continue;
+        String p = acharApp(c, alvo);
+        if (p == null) faltam.add(alvo);
+        else if (!p.equals(c.getPackageName()) && !pacotes.contains(p)) pacotes.add(p);
+      }
+      if (pacotes.isEmpty()) {
+        // com prazo junto é com certeza um app: avisa em vez de deixar o cérebro improvisar
+        if (prazo != null) return "Não achei o app " + m.group(2).trim() + " instalado, chefe. Fale o nome do jeito que aparece na tela inicial.";
         return null; // pode ser outro comando ("bloqueia o último número")
       }
-      if (p.equals(c.getPackageName())) return "Bloquear a mim mesmo? Engraçado, chefe.";
-      long ate = calcularFim(t, m.group(2), m.group(3));
+      if (ate < 0) return "Não entendi até quando, chefe. Diga por exemplo: por 2 horas, até as 18h ou até amanhã às 8 da noite.";
+      if (ate <= agora + 30000) return "Esse horário já passou, chefe. Até quando você quer?";
       if (!Controle.ligado()) return Controle.pedirPermissao(c);
       JSONObject o = bloqueados(c);
-      try {
-        o.put(p, ate);
-      } catch (Exception ignorado) {
-        // não deve acontecer
+      List<String> nomes = new ArrayList<>();
+      for (String p : pacotes) {
+        try {
+          o.put(p, ate);
+        } catch (Exception ignorado) {
+          // não deve acontecer
+        }
+        nomes.add(nome(c, p));
       }
       prefs(c).edit().putString("bloq_apps", o.toString()).apply();
-      return nome(c, p) + " bloqueado até " + hora(ate) + ", chefe. Se abrir, eu fecho.";
+      String r = String.join(" e ", nomes) + (nomes.size() > 1 ? " bloqueados" : " bloqueado") + " até "
+          + Prazo.descrever(ate, agora) + ", chefe. Se abrir, eu fecho.";
+      if (!faltam.isEmpty()) r += " Não achei: " + String.join(", ", faltam) + ".";
+      return r;
     }
     return null;
-  }
-
-  private static long calcularFim(String t, String qtd, String unidade) {
-    long agora = System.currentTimeMillis();
-    if (qtd != null) {
-      double n = qtd.matches("\\d+") ? Integer.parseInt(qtd)
-          : qtd.equals("meia") ? 0.5 : qtd.matches("duas|dois") ? 2 : qtd.equals("tres") ? 3 : 1;
-      boolean horas = unidade.startsWith("h");
-      if (qtd.equals("meia") && !horas) n = 30;
-      return agora + (long) (n * (horas ? 3600000L : 60000L));
-    }
-    Calendar k = Calendar.getInstance();
-    if (t.contains("ate amanha")) {
-      k.add(Calendar.DAY_OF_MONTH, 1);
-      k.set(Calendar.HOUR_OF_DAY, 7);
-    } else if (t.contains("resto do dia") || t.contains("hoje")) {
-      k.set(Calendar.HOUR_OF_DAY, 23);
-      k.set(Calendar.MINUTE, 59);
-      return k.getTimeInMillis();
-    } else {
-      return agora + 3600000L; // sem tempo: 1 hora
-    }
-    k.set(Calendar.MINUTE, 0);
-    return k.getTimeInMillis();
   }
 
   // ---------- vigia: chamado pelo Controle a cada troca de tela ----------
@@ -151,7 +149,7 @@ public class Bloqueio {
     long agora = System.currentTimeMillis();
     if (agora - ultimaPiada > 20000) {
       ultimaPiada = agora;
-      String frase = PIADAS[piada++ % PIADAS.length] + " Libera às " + hora(o.optLong(p)) + ".";
+      String frase = PIADAS[piada++ % PIADAS.length] + " Libera " + Prazo.descrever(o.optLong(p), agora) + ".";
       Proativo.notificar(s, 6060, "ULTRON: " + nome(s, p) + " bloqueado", frase, new Intent(s, MainActivity.class));
       Proativo.dizer(s, frase, () -> { });
     }
@@ -265,14 +263,6 @@ public class Bloqueio {
     } catch (Exception e) {
       return pacote;
     }
-  }
-
-  private static String hora(long ms) {
-    Calendar k = Calendar.getInstance();
-    k.setTimeInMillis(ms);
-    Calendar hoje = Calendar.getInstance();
-    String h = String.format(Locale.ROOT, "%d:%02d", k.get(Calendar.HOUR_OF_DAY), k.get(Calendar.MINUTE));
-    return k.get(Calendar.DAY_OF_YEAR) == hoje.get(Calendar.DAY_OF_YEAR) ? "às " + h : "amanhã às " + h;
   }
 
   static String duracao(long ms) {

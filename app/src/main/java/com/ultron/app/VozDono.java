@@ -105,6 +105,15 @@ public class VozDono {
   }
 
   /** O modo escuta ouviu o nome: decide se pode acordar. */
+  private static void vibrar(Context c) {
+    try {
+      android.os.Vibrator vb = (android.os.Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+      if (vb != null) vb.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+    } catch (Exception ignorado) {
+      // sem vibração
+    }
+  }
+
   static boolean permite(Context c, String json) {
     boolean treinando = treino(c) > 0;
     if (!ligada(c) && !treinando) return true;
@@ -117,8 +126,23 @@ public class VozDono {
       JSONObject o = new JSONObject(json);
       JSONArray a = o.optJSONArray("spk");
       if (a == null) { // resultado parcial: espera o final, que traz a voz
-        if (o.has("text")) debug(c, "ouvi o nome, mas sem a impressão de voz");
-        else debug(c, "ouvi o nome, esperando o fim da palavra");
+        if (!o.has("text")) {
+          debug(c, "ouvi o nome, esperando o fim da palavra");
+          return false;
+        }
+        // final sem impressão de voz: acontece quando a palavra é curta demais para medir.
+        // Não dá para ter certeza; se você chamar de novo em até 25 s, eu aceito.
+        if (treinando) return false;
+        long agora = System.currentTimeMillis();
+        long quase = prefs(c).getLong("voz_quase", 0);
+        if (quase > 0 && agora - quase < 25000) {
+          prefs(c).edit().putLong("voz_quase", 0).apply();
+          debug(c, "ouvi o nome sem dar para medir a voz, mas você insistiu: aceitei");
+          return true;
+        }
+        prefs(c).edit().putLong("voz_quase", agora).apply();
+        vibrar(c);
+        debug(c, "ouvi o nome, mas curto demais para medir sua voz: chame de novo, ou fale Ultron e o pedido juntos");
         return false;
       }
       v = new float[a.length()];
@@ -161,13 +185,7 @@ public class VozDono {
     }
     if (perto) {
       prefs(c).edit().putLong("voz_quase", agora).apply();
-      // vibradinha curta: "ouvi, mas não tive certeza que é você; chama de novo"
-      try {
-        android.os.Vibrator vb = (android.os.Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
-        if (vb != null) vb.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
-      } catch (Exception ignorado) {
-        // sem vibração
-      }
+      vibrar(c); // "ouvi, mas não tive certeza que é você; chama de novo"
       debug(c, String.format(java.util.Locale.ROOT, "quase te reconheci (%d%% de %d%%): chame de novo que eu aceito",
           Math.round(nota * 100), Math.round(limite * 100)));
     }
