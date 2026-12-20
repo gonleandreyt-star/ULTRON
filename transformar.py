@@ -499,3 +499,40 @@ if "zxing" not in g:
                   "implementation 'com.alphacephei:vosk-android:0.3.47@aar'\n        implementation 'com.google.zxing:core:3.5.3'", 1)
     open("app/build.gradle", "w", encoding="utf-8").write(g)
 print("Rastreio/Wi-Fi no manifesto e gradle:", m.count(".Rastreio$Checar"), m.count(".WifiQr"), g.count("zxing"))
+
+# ===== Delivery: acompanha pedidos de comida pelas notificações =====
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    if "Delivery.notar" not in a:
+        a = a.replace("    Rastreio.notar(this, pacote, quem, texto); // códigos de rastreio",
+                      "    Rastreio.notar(this, pacote, quem, texto); // códigos de rastreio\n    Delivery.notar(this, pacote, quem, texto); // pedidos de comida", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Delivery nas notificações:", a.count("Delivery.notar"))
+m = open(manifesto, encoding="utf-8").read()
+if ".Delivery$Atraso" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Delivery$Atraso"
+            android:exported="false" />
+    </application>""", 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+print("Delivery no manifesto:", m.count(".Delivery$Atraso"))
+
+# ===== Copiloto, vigia da rede e operação autônoma =====
+m = open(manifesto, encoding="utf-8").read()
+if ".Copiloto" not in m:
+    if "FOREGROUND_SERVICE_LOCATION" not in m:
+        m = m.replace("<application", '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />\n    <application', 1)
+    m = m.replace("</application>", """    <service
+            android:name=".Copiloto"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <receiver
+            android:name=".Rede$Vigia"
+            android:exported="false" />
+        <receiver
+            android:name=".Operacao$Relogio"
+            android:exported="false" />
+    </application>""", 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+print("Copiloto/rede/operação no manifesto:", m.count(".Copiloto"), m.count(".Rede$Vigia"), m.count(".Operacao$Relogio"), m.count("FOREGROUND_SERVICE_LOCATION"))
