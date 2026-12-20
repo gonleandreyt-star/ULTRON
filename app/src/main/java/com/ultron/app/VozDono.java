@@ -139,12 +139,39 @@ public class VozDono {
     double nota = cosseno(v, centro);
     double limite = prefs(c).getFloat("voz_limite", 0.5f);
     prefs(c).edit().putFloat("voz_ultima", (float) nota).apply();
-    if (nota >= limite + 0.1) {
-      // reconheceu com folga: ajusta devagar ao jeito do chefe falar (gripe, cansaço, outro ambiente)
-      for (int i = 0; i < centro.length; i++) centro[i] = 0.95f * centro[i] + 0.05f * v[i];
-      prefs(c).edit().putString("voz_centro", texto(centro)).apply();
+    if (nota >= limite) {
+      // reconheceu: ajusta devagar ao jeito do chefe falar (gripe, cansaço, outro ambiente, distância)
+      float peso = nota >= limite + 0.1 ? 0.05f : 0.03f;
+      for (int i = 0; i < centro.length; i++) centro[i] = (1 - peso) * centro[i] + peso * v[i];
+      prefs(c).edit().putString("voz_centro", texto(centro)).putLong("voz_quase", 0).apply();
+      return true;
     }
-    return nota >= limite;
+    // INSISTÊNCIA: se você chamou, bateu perto do limite e chamou de novo em até 25 s, é você mesmo tentando.
+    // Ele aceita, aprende essa versão da sua voz e afrouxa um pouquinho a exigência (nunca abaixo de 35%).
+    long agora = System.currentTimeMillis();
+    boolean perto = nota >= limite - 0.15;
+    long quase = prefs(c).getLong("voz_quase", 0);
+    if (perto && quase > 0 && agora - quase < 25000) {
+      for (int i = 0; i < centro.length; i++) centro[i] = 0.85f * centro[i] + 0.15f * v[i];
+      float novo = (float) Math.max(0.35, Math.min(limite, nota) - 0.02);
+      prefs(c).edit().putString("voz_centro", texto(centro)).putFloat("voz_limite", novo).putLong("voz_quase", 0).apply();
+      debug(c, String.format(java.util.Locale.ROOT, "você insistiu (%d%%): aceitei e aprendi sua voz assim; exigência agora %d%%",
+          Math.round(nota * 100), Math.round(novo * 100)));
+      return true;
+    }
+    if (perto) {
+      prefs(c).edit().putLong("voz_quase", agora).apply();
+      // vibradinha curta: "ouvi, mas não tive certeza que é você; chama de novo"
+      try {
+        android.os.Vibrator vb = (android.os.Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+        if (vb != null) vb.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+      } catch (Exception ignorado) {
+        // sem vibração
+      }
+      debug(c, String.format(java.util.Locale.ROOT, "quase te reconheci (%d%% de %d%%): chame de novo que eu aceito",
+          Math.round(nota * 100), Math.round(limite * 100)));
+    }
+    return false;
   }
 
   private static void guardarAmostra(Context c, float[] v) {
