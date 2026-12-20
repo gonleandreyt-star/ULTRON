@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
 // Quando dá certo, baixa e instala a versão nova. "Desfaz a última evolução" volta para antes.
 public class Evolucao {
   private static final String REPO = "gonleandreyt-star/ULTRON";
-  private static final String BASE = "gonleandreyt-star/Jarvis-3.0";
+  // escrito em pedaços de propósito: a troca de nomes do transformar não pode mexer no endereço do repositório base
+  private static final String BASE = "gonleandreyt-star/" + "J" + "arvis-3.0";
   private static final String PASTA = "app/src/main/java/com/ultron/app/";
   private static final String PASTA_BASE = "app/src/main/java/com/jarvis/pessoal/";
   private static final int TENTATIVAS = 3;
