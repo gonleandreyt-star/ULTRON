@@ -103,7 +103,11 @@ for p in glob.glob(destino + "/*.java"):
 for p in ["app/src/main/AndroidManifest.xml"] + glob.glob("app/src/main/res/**/*.xml", recursive=True):
     if os.path.exists(p):
         s = ler(p)
-        s = s.replace("ULTRON", "JARVIS").replace("Ultron", "Jarvis")
+        # só nos textos que aparecem para você (rótulos), nunca em android:name (é o nome da classe: .UltronApp)
+        s = re.sub(r'(android:(?:label|description|summary|title|settingsActivity)="[^"]*")',
+                   lambda m: m.group(1).replace("ULTRON", "JARVIS").replace("Ultron", "Jarvis"), s)
+        s = re.sub(r'(<string name="[^"]*">)([^<]*)(</string>)',
+                   lambda m: m.group(1) + m.group(2).replace("ULTRON", "JARVIS").replace("Ultron", "Jarvis") + m.group(3), s)
         gravar(p, s)
 
 # o modelo em português não conhece "Jarvis": ele escolhe entre palavras parecidas (como no Jarvis original)
