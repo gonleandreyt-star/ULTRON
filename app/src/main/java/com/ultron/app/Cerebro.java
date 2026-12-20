@@ -203,6 +203,8 @@ public class Cerebro {
     if (rastreio != null) return rastreio;
     String delivery = Delivery.comando(c, orig);
     if (delivery != null) return delivery;
+    String prioridade = Prioridade.comando(c, orig);
+    if (prioridade != null) return prioridade;
     String operacao = Operacao.comando(c, orig); // antes da Missao: "missão autônoma" é dela
     if (operacao != null) return operacao;
     String copiloto = Copiloto.comando(c, orig);
