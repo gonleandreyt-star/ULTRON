@@ -154,6 +154,10 @@ for p in glob.glob(destino + "/*.java"):
     s2 = s.replace("setPitch(0.8f)", "setPitch(1.0f)").replace("setSpeechRate(0.95f)", "setSpeechRate(1.0f)")
     if s2 != s:
         gravar(p, s2)
+bolha = destino + "/Bolha.java"
+if os.path.exists(bolha):  # o JARVIS atende numa bolhinha, sem abrir o app (dá para mudar por voz)
+    s = ler(bolha)
+    gravar(bolha, s.replace('getBoolean("chamado_discreto", false)', 'getBoolean("chamado_discreto", true)'))
 voz = destino + "/VozPropria.java"
 if os.path.exists(voz):
     s = ler(voz)

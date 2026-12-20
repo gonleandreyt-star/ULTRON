@@ -460,3 +460,42 @@ if os.path.exists(aviso):
     }""", 1)
         open(aviso, "w", encoding="utf-8").write(a)
     print("Leitor de notificações religa sozinho:", a.count("requestRebind"))
+
+# ---------- chamado discreto (bolha), rastreio de encomendas e Wi-Fi para visita ----------
+escuta = "app/src/main/java/com/ultron/app/Escuta.java"
+if os.path.exists(escuta):
+    e = open(escuta, encoding="utf-8").read()
+    if "Bolha.iniciar" not in e:
+        e = e.replace("""    try {
+      Intent i = new Intent(this, MainActivity.class);
+      i.setAction(ACORDAR);""", """    if (!Bolha.iniciar(this)) try { // chamado discreto: só a bolhinha, sem abrir o app
+      Intent i = new Intent(this, MainActivity.class);
+      i.setAction(ACORDAR);""", 1)
+        open(escuta, "w", encoding="utf-8").write(e)
+    print("Bolha no modo escuta:", e.count("Bolha.iniciar"))
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    if "Rastreio.notar" not in a:
+        a = a.replace("    Sentinela.analisar(this, pacote, quem, texto);",
+                      "    Sentinela.analisar(this, pacote, quem, texto);\n    Rastreio.notar(this, pacote, quem, texto); // códigos de rastreio", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Rastreio nas notificações:", a.count("Rastreio.notar"))
+m = open(manifesto, encoding="utf-8").read()
+if ".Rastreio$Checar" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Rastreio$Checar"
+            android:exported="false" />
+        <activity
+            android:name=".WifiQr"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+    </application>""", 1)
+open(manifesto, "w", encoding="utf-8").write(m)
+g = open("app/build.gradle", encoding="utf-8").read()
+if "zxing" not in g:
+    g = g.replace("implementation 'com.alphacephei:vosk-android:0.3.47@aar'",
+                  "implementation 'com.alphacephei:vosk-android:0.3.47@aar'\n        implementation 'com.google.zxing:core:3.5.3'", 1)
+    open("app/build.gradle", "w", encoding="utf-8").write(g)
+print("Rastreio/Wi-Fi no manifesto e gradle:", m.count(".Rastreio$Checar"), m.count(".WifiQr"), g.count("zxing"))
