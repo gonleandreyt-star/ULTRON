@@ -536,3 +536,29 @@ if ".Copiloto" not in m:
     </application>""", 1)
     open(manifesto, "w", encoding="utf-8").write(m)
 print("Copiloto/rede/operação no manifesto:", m.count(".Copiloto"), m.count(".Rede$Vigia"), m.count(".Operacao$Relogio"), m.count("FOREGROUND_SERVICE_LOCATION"))
+
+# ===== Varredura de rede: escutar anúncios (mDNS) precisa da trava de multicast =====
+m = open(manifesto, encoding="utf-8").read()
+if "CHANGE_WIFI_MULTICAST_STATE" not in m:
+    m = m.replace("<application", '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />\n    <application', 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+print("Multicast no manifesto:", m.count("CHANGE_WIFI_MULTICAST_STATE"))
+
+# ===== Modo prioridade: só anuncia quem você escolheu (e fura o silencioso) =====
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    alvo = "    // fica quieto no silencioso, no vibrar e durante ligações"
+    if "Prioridade.ativo" not in a and alvo in a:
+        a = a.replace(alvo, """    if (Prioridade.ativo(this)) { // modo prioridade: só a pessoa escolhida é anunciada, até no silencioso
+      if (!Prioridade.eh(this, quem)) return;
+      AudioManager ap = (AudioManager) getSystemService(AUDIO_SERVICE);
+      if (!pronto || (ap != null && ap.getMode() != AudioManager.MODE_NORMAL)) return; // em ligação, não
+      String tp = texto.length() > 200 ? texto.substring(0, 200) + "..." : texto;
+      tts.speak("Prioridade. Mensagem de " + quem + (onde != null ? " " + onde : nomeApp.isEmpty() ? "" : " no " + nomeApp) + ": " + tp,
+          TextToSpeech.QUEUE_ADD, null, sbn.getKey());
+      return;
+    }
+""" + alvo, 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Prioridade nas notificações:", a.count("Prioridade.ativo"))
