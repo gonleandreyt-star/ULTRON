@@ -9,7 +9,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
@@ -125,11 +124,14 @@ public class Dialogo {
         prefs(c).edit().putBoolean("dialogo_ativo", true).apply();
         Escuta.pausar(c);
         avisoComParar(c, assunto);
-        enviar(c, "vez", h, assunto, FALAS - 1);
+        // eu mesmo falo a abertura e só passo a vez quando terminar (revezamento: nunca falam juntos)
+        UI.postDelayed(() -> falar(c, abertura, () -> {
+          if (!parado) enviar(c, "vez", h, assunto, FALAS - 1);
+        }), 900);
       } catch (Exception e) {
         return "Não consegui chamar o " + capital(nomeDoOutro(c)) + ".";
       }
-      return abertura;
+      return ""; // a fala é minha, por aqui: a tela não repete
     }
     // conversa a três: o que você disser vira papo dos três
     if (prefs(c).getBoolean("mesa", false)) {
@@ -151,10 +153,12 @@ public class Dialogo {
         h.put(new JSONObject().put("q", meuNome(c)).put("f", resposta));
         guardar(c, h);
         prefs(c).edit().putLong("mesa_quando", System.currentTimeMillis()).apply();
-        enviar(c, "mesa", h, "", 0);
+        // falo a minha resposta e só depois o colega comenta
+        UI.postDelayed(() -> falar(c, resposta, () -> enviar(c, "mesa", h, "", 0)), 900);
       } catch (Exception ignorado) {
+        return resposta;
       }
-      return resposta;
+      return "";
     }
     return null;
   }
@@ -323,7 +327,7 @@ public class Dialogo {
             encerrar(c, false);
             return;
           }
-          esperarSilencio(c);
+          // não precisa esperar som nenhum: o recado só chega quando o outro terminou de falar
           if (parado && tipo.equals("vez")) return;
           h.put(new JSONObject().put("q", meuNome(c)).put("f", fala));
           final Object trava = new Object();
@@ -357,21 +361,17 @@ public class Dialogo {
     }
   }
 
-  /** Espera o outro app terminar de falar (o som do celular ficar em silêncio por 1 segundo). */
-  private static void esperarSilencio(Context c) throws InterruptedException {
-    AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-    if (am == null) return;
-    long ate = System.currentTimeMillis() + 60000;
-    int quietos = 0;
-    Thread.sleep(600); // dá tempo do outro começar a falar
-    while (System.currentTimeMillis() < ate && quietos < 5) {
-      quietos = am.isMusicActive() ? 0 : quietos + 1;
-      Thread.sleep(200);
-    }
-  }
-
   /** Fala com a voz deste app (a própria do Ultron, ou a do Google), mesmo de madrugada: foi o usuário quem pediu. */
-  private static void falar(Context c, String texto, Runnable fim) {
+  private static void falar(Context c, String texto, Runnable fim0) {
+    // segurança: se a voz não avisar que acabou, passo a vez pelo tempo estimado da fala (nunca trava a conversa)
+    final boolean[] foi = {false};
+    final Runnable fim = () -> {
+      if (foi[0]) return;
+      foi[0] = true;
+      fim0.run();
+    };
+    int palavras = texto.trim().isEmpty() ? 0 : texto.trim().split("\\s+").length;
+    UI.postDelayed(fim, Math.min(45000, 4000 + palavras * 550L));
     UI.post(() -> {
       if (VozPropria.ativa(c) && !VozPropria.forcaGoogle(c)) VozPropria.falar(c, texto, false, fim, () -> google(c, texto, fim));
       else google(c, texto, fim);
