@@ -562,3 +562,16 @@ if os.path.exists(aviso):
 """ + alvo, 1)
         open(aviso, "w", encoding="utf-8").write(a)
     print("Prioridade nas notificações:", a.count("Prioridade.ativo"))
+
+# ===== Conversa entre os dois apps: o recado chega por aqui =====
+m = open(manifesto, encoding="utf-8").read()
+if ".Dialogo$Recebe" not in m:
+    m = m.replace("</application>", """    <receiver
+            android:name=".Dialogo$Recebe"
+            android:exported="true" />
+    </application>""", 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+if 'android:name="com.jarvis.stark"' not in m:  # o Android 11+ só deixa "ver" o outro app se ele for declarado
+    m = m.replace("<queries>", '<queries>\n        <package android:name="com.jarvis.stark" />', 1)
+    open(manifesto, "w", encoding="utf-8").write(m)
+print("Diálogo no manifesto:", m.count(".Dialogo$Recebe"), m.count('package android:name="com.jarvis.stark"'))

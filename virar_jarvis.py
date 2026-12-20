@@ -181,3 +181,12 @@ g = g.replace("storeFile file('ultron.jks')", "storeFile file('ultron.jks')")  #
 gravar("app/build.gradle", g)
 
 print("JARVIS pronto:", len(glob.glob(destino + "/*.java")), "arquivos,", NOVO)
+
+# ===== Conversa entre os dois: o JARVIS precisa enxergar o ULTRON (Android 11+) =====
+mf = "app/src/main/AndroidManifest.xml"
+m = ler(mf)
+outro = "com.ul" + "tron.app"
+if 'package android:name="%s"' % outro not in m:
+    m = m.replace("<queries>", '<queries>\n        <package android:name="%s" />' % outro, 1)
+    gravar(mf, m)
+print("JARVIS enxerga o ULTRON:", m.count('package android:name="%s"' % outro))
