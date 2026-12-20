@@ -9,6 +9,7 @@ public class UltronApp extends Application {
     super.onCreate();
     Autoconserto.instalar(this);
     Lembrador.iniciar(this); // detector de esquecimento: observa a saída do Wi-Fi de casa
+    Notificacoes.religar(this); // depois de atualizar, o Android às vezes esquece de ligar o leitor de notificações
     Pergunta.agendar(this);
     Ambiente.agendar(this);
     Rotina.agendar(this);

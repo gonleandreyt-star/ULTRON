@@ -143,6 +143,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   protected void onResume() {
     super.onResume();
     EraDeUltron.aplicar(this);
+    Notificacoes.religar(this); // leitor de notificações caído = respostas automáticas mudas
+    final String checkup = Checkup.automatico(this); // 1x por dia: só fala se algo importante quebrou
+    if (checkup != null) ui.postDelayed(() -> {
+      if (!escutando && !ocupado) responder(checkup);
+    }, 7000);
     if (tela != null) tela.atualizarClima(false);
     Escuta.garantir(this);
     Proativo.agendar(this);

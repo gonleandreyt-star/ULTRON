@@ -62,6 +62,16 @@ public class Notificacoes {
     return r + ", chefe.";
   }
 
+  /** Pede ao Android para religar o serviço de notificações (ele costuma cair depois de atualizar o app). */
+  static void religar(Context c) {
+    if (AvisoService.ativo != null) return;
+    try {
+      android.service.notification.NotificationListenerService.requestRebind(new android.content.ComponentName(c, AvisoService.class));
+    } catch (Exception ignorado) {
+      // sem permissão de acesso às notificações
+    }
+  }
+
   /** Pega o serviço de notificações; se o Android desligou ele (comum depois de atualizar), pede para religar. */
   private static AvisoService conectar(Context c) {
     AvisoService s = AvisoService.ativo;
