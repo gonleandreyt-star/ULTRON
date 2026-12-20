@@ -26,7 +26,12 @@ import java.util.regex.Pattern;
 // Procura versão nova do ULTRON no GitHub, baixa e abre o instalador do Android.
 // Com a assinatura fixa, a versão nova entra por cima: memória e permissões continuam.
 public class Atualizador {
-  private static final String API = "https://api.github.com/repos/gonleandreyt-star/Ultron/releases/latest";
+  // O mesmo repositório publica o ULTRON (ultron-vNNN, ULTRON.apk) e o JARVIS (jarvis-vNNN, JARVIS.apk):
+  // cada app procura só as versões com a sua etiqueta.
+  private static final String ETIQUETA = "ultron-v";
+  private static final String ARQUIVO = "ULTRON.apk";
+  private static final String REPO = "gonleandreyt-star/Ultron";
+  private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=40";
   private static final String TIPO_APK = "application/vnd.android.package-archive";
   private static final long INTERVALO = 6 * 3600_000L; // procura sozinho no máximo a cada 6 horas
   private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -98,17 +103,41 @@ public class Atualizador {
           while ((linha = br.readLine()) != null) sb.append(linha);
         }
         h.disconnect();
-        JSONObject rel = new JSONObject(sb.toString());
-        Matcher m = Pattern.compile("(\\d+)$").matcher(rel.optString("tag_name"));
-        if (m.find()) nova = Integer.parseInt(m.group(1));
-        JSONArray assets = rel.optJSONArray("assets");
-        for (int i = 0; assets != null && i < assets.length(); i++) {
-          JSONObject as = assets.getJSONObject(i);
-          if (as.optString("name").toLowerCase().endsWith(".apk")) url = as.optString("browser_download_url");
+        JSONArray lista = new JSONArray(sb.toString());
+        for (int k = 0; k < lista.length(); k++) {
+          JSONObject rel = lista.getJSONObject(k);
+          String tag = rel.optString("tag_name");
+          if (!tag.startsWith(ETIQUETA) || rel.optBoolean("draft")) continue;
+          int v;
+          try {
+            v = Integer.parseInt(tag.substring(ETIQUETA.length()));
+          } catch (NumberFormatException e) {
+            continue;
+          }
+          if (v <= nova) continue;
+          JSONArray assets = rel.optJSONArray("assets");
+          for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject as = assets.getJSONObject(i);
+            if (as.optString("name").equalsIgnoreCase(ARQUIVO)) {
+              nova = v;
+              url = as.optString("browser_download_url");
+            }
+          }
         }
+        if (nova == 0) throw new Exception("nenhuma versão com a etiqueta " + ETIQUETA);
       } catch (Exception e) {
-        if (pedido) UI.post(() -> r.dizer("Não consegui falar com o GitHub agora, chefe. Confira a internet."));
-        return;
+        // a API do GitHub tem limite de consultas por hora (internet de celular divide o mesmo endereço com
+        // muita gente); se ela recusar, pergunta pela página normal, que não tem esse limite
+        try {
+          nova = pelaPagina();
+          url = nova > 0 ? "https://github.com/" + REPO + "/releases/download/" + ETIQUETA + nova + "/" + ARQUIVO : null;
+        } catch (Exception e2) {
+          nova = 0;
+        }
+        if (nova == 0) {
+          if (pedido) UI.post(() -> r.dizer("Não consegui falar com o GitHub agora, chefe. Confira a internet e tente de novo em alguns minutos."));
+          return;
+        }
       }
       final int n = nova;
       final String link = url;
@@ -130,6 +159,24 @@ public class Atualizador {
         }
       });
     }).start();
+  }
+
+  /** Plano B: a página normal de lançamentos (sem limite de consultas); pega o maior número com a etiqueta. */
+  private static int pelaPagina() throws Exception {
+    HttpURLConnection h = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases").openConnection();
+    h.setConnectTimeout(10000);
+    h.setReadTimeout(20000);
+    h.setRequestProperty("User-Agent", "ULTRON");
+    StringBuilder sb = new StringBuilder();
+    try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+      String linha;
+      while ((linha = br.readLine()) != null) sb.append(linha);
+    }
+    h.disconnect();
+    Matcher m = Pattern.compile("/releases/tag/" + Pattern.quote(ETIQUETA) + "(\\d+)").matcher(sb);
+    int maior = 0;
+    while (m.find()) maior = Math.max(maior, Integer.parseInt(m.group(1)));
+    return maior;
   }
 
   /** Baixa pelo gerenciador de downloads do Android e abre o instalador no fim. */
