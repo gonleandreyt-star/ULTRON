@@ -91,6 +91,8 @@ LITERAL = re.compile(r'"(?:\\.|[^"\\\n])*"')
 
 def trocar_literal(m):
     s = m.group(0)
+    if "gonleandreyt-star/" in s or "github.com" in s:  # endereço do repositório: o nome dele não muda
+        return s
     for a, b in TROCAS:
         s = s.replace(a, b)
     return s
