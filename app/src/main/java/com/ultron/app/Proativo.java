@@ -383,40 +383,70 @@ public class Proativo extends BroadcastReceiver {
     });
   }
 
+  // uma voz do Google só, reaproveitada: criar uma nova a cada aviso custava 1 a 2 segundos antes de começar a falar
+  private static TextToSpeech vozGoogle;
+  private static boolean vozGooglePronta = false;
+  private static final java.util.Map<String, Runnable> FINS_GOOGLE = new java.util.HashMap<>();
+
   private static void falarGoogle(Context c, String texto, Runnable terminar) {
-    final TextToSpeech[] tts = new TextToSpeech[1];
-    tts[0] = new TextToSpeech(c, s -> {
+    if (vozGoogle != null && vozGooglePronta) {
+      dizerGoogle(texto, terminar);
+      return;
+    }
+    if (vozGoogle != null) { // ainda iniciando
+      UI.postDelayed(() -> falarGoogle(c, texto, terminar), 300);
+      return;
+    }
+    vozGoogle = new TextToSpeech(c.getApplicationContext(), s -> {
       if (s != TextToSpeech.SUCCESS) {
+        vozGoogle = null;
         terminar.run();
         return;
       }
-      tts[0].setLanguage(new Locale("pt", "BR"));
-      tts[0].setPitch(0.8f);
-      tts[0].setSpeechRate(0.95f);
-      tts[0].setOnUtteranceProgressListener(new UtteranceProgressListener() {
+      vozGoogle.setLanguage(new Locale("pt", "BR"));
+      vozGoogle.setPitch(0.8f);
+      vozGoogle.setSpeechRate(0.95f);
+      vozGoogle.setOnUtteranceProgressListener(new UtteranceProgressListener() {
         @Override
         public void onStart(String id) {
         }
 
         @Override
         public void onDone(String id) {
-          UI.post(() -> {
-            tts[0].shutdown();
-            terminar.run();
-          });
+          acabouGoogle(id);
         }
 
         @Override
         public void onError(String id) {
-          UI.post(() -> {
-            tts[0].shutdown();
-            terminar.run();
-          });
+          acabouGoogle(id);
+        }
+
+        @Override
+        public void onStop(String id, boolean interrompido) {
+          acabouGoogle(id);
         }
       });
-      tts[0].speak(texto, TextToSpeech.QUEUE_FLUSH, null, "proativo");
+      vozGooglePronta = true;
+      dizerGoogle(texto, terminar);
     });
   }
+
+  private static void dizerGoogle(String texto, Runnable terminar) {
+    String id = "proativo" + System.nanoTime();
+    synchronized (FINS_GOOGLE) {
+      FINS_GOOGLE.put(id, terminar);
+    }
+    if (vozGoogle.speak(texto, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) acabouGoogle(id);
+  }
+
+  private static void acabouGoogle(String id) {
+    Runnable r;
+    synchronized (FINS_GOOGLE) {
+      r = FINS_GOOGLE.remove(id);
+    }
+    if (r != null) UI.post(r);
+  }
+
 
   static void notificar(Context c, int id, String titulo, String texto, Intent abrir) {
     try {
