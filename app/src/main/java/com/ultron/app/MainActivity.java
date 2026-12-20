@@ -83,6 +83,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
   private boolean escutando = false;
   private boolean ouvidoPronto = false;
   private boolean semJanelaFalhou = false;
+  private int falhasSemJanela = 0; // microfone ocupado (ex.: outro app ouvindo) costuma passar em menos de 1 s
   // olhos (câmera)
   private Uri fotoUri;
   private String fotoPergunta;
@@ -656,6 +657,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override
     public void onReadyForSpeech(Bundle b) {
       ouvidoPronto = true;
+      falhasSemJanela = 0;
     }
 
     @Override
@@ -695,6 +697,20 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
       tentarOffline = false;
       if (nuncaOuviu && erro != SpeechRecognizer.ERROR_NO_MATCH && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
           && erro != SpeechRecognizer.ERROR_NETWORK && erro != SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+        // antes de cair na janela do Google, tenta de novo: o microfone pode estar só ocupado por um instante
+        if (++falhasSemJanela < 3 && erro != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+          try {
+            if (reconhecedor != null) reconhecedor.destroy();
+          } catch (Exception ignorado) {
+            // já destruído
+          }
+          reconhecedor = null;
+          setStatus(erro == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || erro == SpeechRecognizer.ERROR_AUDIO
+              ? "Microfone ocupado. Tentando de novo…" : "Tentando de novo…");
+          ui.postDelayed(MainActivity.this::ouvir, 800);
+          return;
+        }
+        falhasSemJanela = 0;
         falhouSemJanela();
         return;
       }

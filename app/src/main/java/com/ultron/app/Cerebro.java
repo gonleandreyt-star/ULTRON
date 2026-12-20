@@ -38,7 +38,7 @@ public class Cerebro {
       + "teve algum golpe hoje | por que você travou | liga/desliga as respostas automáticas | "
       + "não responde <pessoa> sozinho | o que você respondeu sozinho | ativa o porteiro | bloqueia o último número | "
       + "quem ligou | marca <compromisso> <dia> às <hora> [no <lugar>] | me lembra de <coisa> <dia> às <hora> | "
-      + "me acorda [todo dia] às <hora> (despertador que conversa) | status (diagnóstico do celular) | liga o PS4 | o PS4 está ligado? | me bloqueia do Instagram por 1 hora | tempo de tela hoje | vou dormir | quanto eu dormi | modo capacete (HUD pela câmera) | faz um checkup | por que você não respondeu | liga os ouvidos de sentinela | vai chover? | o que você aprendeu da minha rotina | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
+      + "me acorda [todo dia] às <hora> (despertador que conversa) | status (diagnóstico do celular) | liga o PS4 | o PS4 está ligado? | me bloqueia do Instagram por 1 hora | tempo de tela hoje | vou dormir | quanto eu dormi | modo capacete (HUD pela câmera) | faz um checkup | por que você não respondeu | minhas encomendas | rastreia <código> | mostra o wifi para a visita | quando eu te chamar não abre o app | liga os ouvidos de sentinela | vai chover? | o que você aprendeu da minha rotina | voz mais grave/robótica/rápida, usa sua voz própria | me avisa se eu esquecer o fone | essa é minha casa | me faz a pergunta do dia | cancela o despertador | sumi (modo fantasma) | voltei | minhas missões | próximo passo | fiz o passo | missão cumprida | "
       + "o que eu tenho hoje | minha agenda da semana | desmarca <compromisso> | modo tradutor <idioma> | "
       + "liga o modo proativo | desliga o modo proativo | resumo da manhã às <HH:MM> | resumo da noite às <HH:MM> | "
       + "desliga o resumo da manhã | desliga o resumo da noite | liga os alertas | desliga os alertas. "
@@ -195,6 +195,12 @@ public class Cerebro {
     if (fantasma != null) return fantasma;
     String despertar = Despertar.comando(c, orig);
     if (despertar != null) return despertar;
+    String bolha = Bolha.comando(c, orig);
+    if (bolha != null) return bolha;
+    String wifi = WifiQr.comando(c, orig);
+    if (wifi != null) return wifi;
+    String rastreio = Rastreio.comando(c, orig);
+    if (rastreio != null) return rastreio;
     String checkup = Checkup.comando(c, orig);
     if (checkup != null) return checkup;
     String notificacoes = Notificacoes.comando(c, orig);
