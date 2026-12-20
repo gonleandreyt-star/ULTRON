@@ -95,6 +95,7 @@ public class Checkup {
       Pergunta.agendar(c);
       Ambiente.agendar(c);
       Rotina.agendar(c);
+      Rastreio.agendar(c);
     } catch (Exception ignorado) {
       // um alarme que falhe não impede o resto
     }
