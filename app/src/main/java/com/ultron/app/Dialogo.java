@@ -32,11 +32,17 @@ import java.util.regex.Pattern;
 // Enquanto falam, a escuta pelo nome fica pausada nos dois, para um não acordar o outro.
 public class Dialogo {
   private static final String U = "^(?:(?:ultron|jarvis|jarbas)[,\\s]+)?(?:por favor[,\\s]+)?";
-  private static final String OUTRO = "(?:o |a )?(?:jarvis|jarbas|ultron|seu colega|o outro|seu irmao|seu parceiro)";
-  private static final Pattern DEBATE = Pattern.compile(U + "(?:conversa|converse|bate (?:um )?papo|batam (?:um )?papo|debate|debata|discute|discuta|"
-      + "troca (?:uma )?ideia|fala|fale) com " + OUTRO + "(?: (?:sobre|a respeito de|se) (.+?))?[.!?]*$|"
-      + U + "(?:conversem|debatam|discutam|batam um papo|troquem uma ideia|voces dois conversem)(?: (?:sobre|a respeito de|se) (.+?))?[.!?]*$|"
-      + U + "deixa (?:os dois|voces dois|voces) (?:conversarem|conversar|debaterem|debater)(?: (?:sobre|se) (.+?))?[.!?]*$");
+  // o parceiro pode ser chamado pelo nome ou por apelido (apelido é melhor: o nome acorda o outro app na hora)
+  private static final String OUTRO = "(?:o |a |seu |sua |meu |minha )?(jarvis|jarbas|ultron|colega|mordomo|lata velha|lata de sardinha|lata|"
+      + "rival|outro|irmao|parceiro|robo)";
+  private static final String VERBO = "(?:conversa|conversar|converse|conversem|bate (?:um )?papo|bater (?:um )?papo|batam (?:um )?papo|"
+      + "papeia|papear|debate|debater|debata|debatam|discute|discutir|discuta|discutam|troca (?:uma )?ideia|trocar (?:uma )?ideia|"
+      + "fala|falar|fale|dialoga|dialogar)";
+  private static final String TEMA = "(?:,? (?:sobre|a respeito de|se|de) (.+?))?[.!?]*$";
+  private static final Pattern DEBATE = Pattern.compile("\\b" + VERBO + " (?:um pouco |agora |rapidinho )?com " + OUTRO + "\\b" + TEMA + "|"
+      + "\\b(?:voce e (?:o |a )?\\w+|voces dois|voces|os dois) (?:conversem|conversarem|conversar|conversando|debatam|debaterem|debater|"
+      + "discutam|discutirem|batam um papo|batendo papo|baterem um papo)" + TEMA + "|"
+      + "^(?:(?:ultron|jarvis|jarbas)[,\\s]+)?(?:conversem|debatam|discutam|batam um papo|troquem uma ideia)" + TEMA);
   private static final Pattern PARAR = Pattern.compile(U + "(?:para|pare|parem|encerra|encerre|chega de|termina|terminem) (?:a |o |essa |esse )?"
       + "(?:conversa|debate|papo|discussao)(?: de voces| entre voces| com .+)?[.!]*$");
   private static final Pattern MESA = Pattern.compile(U + "(liga|ligue|ativa|ative|abre|comeca|inicia|desliga|desligue|desativa|desative|fecha|encerra|termina)"
@@ -102,7 +108,10 @@ public class Dialogo {
     }
     m = DEBATE.matcher(t);
     if (m.find()) {
-      String tema = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
+      // "conversa com o Jarvis" ouvido pelo próprio Jarvis (o nome dele o acordou): quem começa é o outro, eu fico quieto
+      String alvo = m.group(1) == null ? "" : m.group(1);
+      if (alvo.matches(souUltron(c) ? "ul" + "tron" : "jar" + "vis|jarbas")) return "";
+      String tema = m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4);
       tema = tema == null ? "" : original(orig, tema);
       if (!outroInstalado(c)) return "O " + capital(nomeDoOutro(c)) + " não está instalado neste celular. Instale os dois para eles conversarem.";
       String chave = prefs(c).getString("chave", "");
