@@ -344,6 +344,8 @@ public class Cerebro {
       salvar(c, mem);
       return "Guardado: " + fato + ". Eu nunca esqueço, chefe.";
     }
+    String dialogo = Dialogo.comando(c, orig); // conversa entre os dois (e a três): por último, para não engolir ordens
+    if (dialogo != null) return dialogo;
     return null;
   }
 

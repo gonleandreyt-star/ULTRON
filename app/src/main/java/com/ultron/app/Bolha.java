@@ -324,7 +324,12 @@ public class Bolha {
     CountDownLatch pronto = new CountDownLatch(1);
     UI.post(() -> {
       try {
-        r[0] = local(c, cmd);
+        Dialogo.interno = true;
+        try {
+          r[0] = local(c, cmd);
+        } finally {
+          Dialogo.interno = false;
+        }
       } finally {
         pronto.countDown();
       }

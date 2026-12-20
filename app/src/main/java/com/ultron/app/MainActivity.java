@@ -531,8 +531,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     CountDownLatch pronto = new CountDownLatch(1);
     ui.post(() -> {
       try {
+        Dialogo.interno = true; // ordem do cérebro, não fala do usuário: não vira papo da conversa a três
         r[0] = comandoLocal(cmd);
       } finally {
+        Dialogo.interno = false;
         pronto.countDown();
       }
     });
