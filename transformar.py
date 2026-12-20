@@ -444,3 +444,19 @@ try:
     print("Modelo de sons: desligado nesta versão")
 except Exception as e:
     print("::warning::Não baixei o modelo de sons (os ouvidos de sentinela ficam desligados):", e)
+
+# ---------- leitor de notificações: se o Android derrubar, pede para religar na hora ----------
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    if "requestRebind" not in a:
+        a = a.replace("""  public void onListenerDisconnected() {
+    desligar();""", """  public void onListenerDisconnected() {
+    desligar();
+    try {
+      requestRebind(new android.content.ComponentName(this, AvisoService.class));
+    } catch (Exception ignorado) {
+      // sem permissão
+    }""", 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Leitor de notificações religa sozinho:", a.count("requestRebind"))
