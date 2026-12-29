@@ -1,8 +1,11 @@
 package com.ultron.app;
 
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -248,5 +251,154 @@ public class Atualizador {
     } catch (Exception e) {
       r.dizer("Não consegui abrir o instalador, chefe. O arquivo está nos downloads.");
     }
+  }
+
+  // ---------- checagem sozinha: uma vez por dia, mesmo com o app fechado ----------
+  // Acha a versão nova, baixa só no Wi-Fi e avisa com uma notificação. Quem instala é você (um toque).
+  private static final int ALARME_DIARIO = 6703;
+  private static final int AVISO_PRONTA = 6704;
+  private static final long UM_DIA = 24 * 3600_000L;
+  static final String ACAO_DIARIA = "ultron.checar_atualizacao";
+
+  /** Uma versão achada no GitHub (versao = 0 quando não achou nada). */
+  static class Ultima {
+    int versao;
+    String url;
+  }
+
+  /** Acha a versão mais nova com a etiqueta do app: pela API e, se ela recusar, pela página normal. */
+  static Ultima buscarUltima() {
+    Ultima u = new Ultima();
+    try {
+      JSONArray lista = new JSONArray(lerPagina(API));
+      for (int k = 0; k < lista.length(); k++) {
+        JSONObject rel = lista.getJSONObject(k);
+        String tag = rel.optString("tag_name");
+        if (!tag.startsWith(ETIQUETA) || rel.optBoolean("draft")) continue;
+        int v;
+        try {
+          v = Integer.parseInt(tag.substring(ETIQUETA.length()));
+        } catch (NumberFormatException e) {
+          continue;
+        }
+        if (v <= u.versao) continue;
+        JSONArray assets = rel.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+          JSONObject as = assets.getJSONObject(i);
+          if (as.optString("name").equalsIgnoreCase(ARQUIVO)) {
+            u.versao = v;
+            u.url = as.optString("browser_download_url");
+          }
+        }
+      }
+      if (u.versao > 0) return u;
+    } catch (Exception ignorado) {
+      // a API recusou (limite de consultas): tenta pela página
+    }
+    try {
+      u.versao = pelaPagina();
+      u.url = u.versao > 0 ? "https://github.com/" + REPO + "/releases/download/" + ETIQUETA + u.versao + "/" + ARQUIVO : null;
+    } catch (Exception ignorado) {
+      u.versao = 0;
+    }
+    return u;
+  }
+
+  private static String lerPagina(String endereco) throws Exception {
+    HttpURLConnection h = (HttpURLConnection) new URL(endereco).openConnection();
+    h.setConnectTimeout(10000);
+    h.setReadTimeout(15000);
+    h.setRequestProperty("Accept", "application/vnd.github+json");
+    h.setRequestProperty("User-Agent", "ULTRON");
+    StringBuilder sb = new StringBuilder();
+    try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+      String linha;
+      while ((linha = br.readLine()) != null) sb.append(linha);
+    } finally {
+      h.disconnect();
+    }
+    return sb.toString();
+  }
+
+  /** Marca a próxima checagem para daqui a 24 horas. */
+  static void agendarDiario(Context c) {
+    AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+    if (am == null) return;
+    PendingIntent p = PendingIntent.getBroadcast(c, ALARME_DIARIO,
+        new Intent(c, Diario.class).setAction(ACAO_DIARIA),
+        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    am.cancel(p);
+    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + UM_DIA, p);
+  }
+
+  public static class Diario extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context contexto, Intent i) {
+      final Context c = contexto.getApplicationContext();
+      final BroadcastReceiver.PendingResult fim = goAsync();
+      new Thread(() -> {
+        try {
+          checarSozinho(c);
+        } catch (Exception ignorado) {
+          // tenta de novo amanhã
+        } finally {
+          agendarDiario(c);
+          fim.finish();
+        }
+      }).start();
+    }
+  }
+
+  /** Roda sozinha: avisa se já tem versão baixada e, se houver versão nova, começa o download pelo Wi-Fi. */
+  static void checarSozinho(Context c) {
+    SharedPreferences p = prefs(c);
+    DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
+    if (dm == null) return;
+    int atual = versaoAtual(c);
+    long id = p.getLong("atualiz_download", -1L);
+    int baixando = p.getInt("atualiz_versao_baixando", 0);
+    int estado = id == -1L ? -1 : estadoDownload(dm, id);
+    if (estado == DownloadManager.STATUS_RUNNING || estado == DownloadManager.STATUS_PENDING
+        || estado == DownloadManager.STATUS_PAUSED) return; // ainda baixando
+
+    if (estado == DownloadManager.STATUS_SUCCESSFUL && baixando > atual) {
+      if (p.getInt("atualiz_avisada", 0) != baixando) {
+        avisarPronta(c, dm, id, baixando);
+        p.edit().putInt("atualiz_avisada", baixando).apply();
+      }
+      return; // já está pronta: não baixa de novo
+    }
+
+    Ultima u = buscarUltima();
+    if (u.versao <= atual || u.url == null) return;
+    long novo = dm.enqueue(new DownloadManager.Request(Uri.parse(u.url))
+        .setTitle("ULTRON versão " + u.versao)
+        .setMimeType(TIPO_APK)
+        .setAllowedOverMetered(false) // só no Wi-Fi: no dado móvel ele espera
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
+        .setDestinationInExternalFilesDir(c, null, "ULTRON-" + u.versao + ".apk"));
+    p.edit().putLong("atualiz_download", novo).putInt("atualiz_versao_baixando", u.versao).apply();
+  }
+
+  private static int estadoDownload(DownloadManager dm, long id) {
+    try (Cursor cur = dm.query(new DownloadManager.Query().setFilterById(id))) {
+      if (cur != null && cur.moveToFirst()) return cur.getInt(cur.getColumnIndex(DownloadManager.COLUMN_STATUS));
+    } catch (Exception ignorado) {
+      // sem resposta do gerenciador
+    }
+    return -1;
+  }
+
+  /** Notificação com toque: abre o instalador do Android (você confirma lá). */
+  private static void avisarPronta(Context c, DownloadManager dm, long id, int versao) {
+    Uri arquivo = dm.getUriForDownloadedFile(id);
+    if (arquivo == null) return;
+    boolean podeInstalar = c.getPackageManager().canRequestPackageInstalls();
+    Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(arquivo, TIPO_APK)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    Proativo.notificar(c, AVISO_PRONTA, "Atualização pronta",
+        podeInstalar ? "Versão " + versao + " baixada. Toque para instalar."
+            : "Versão " + versao + " baixada. Libere \"Instalar apps desconhecidos\" e toque aqui.",
+        i);
   }
 }
