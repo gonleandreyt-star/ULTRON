@@ -108,7 +108,16 @@ public class Agente {
     }
   }
 
+  private static final java.util.regex.Pattern SAUDACAO = java.util.regex.Pattern.compile(
+      "^(oi|oie|ola|bom dia|boa tarde|boa noite|e ai|eai)( tudo bem| tudo certo| tudo bom)?[ ,.!?]*$");
+
   static String perguntar(Context c, String chave, JSONArray mensagens, Cerebro.Executor exec) throws Exception {
+    String ultimaFala = "";
+    for (int i = mensagens.length() - 1; i >= 0 && ultimaFala.isEmpty(); i--) {
+      JSONObject m = mensagens.optJSONObject(i);
+      if (m != null && !"assistant".equals(m.optString("role"))) ultimaFala = m.optString("content");
+    }
+    if (SAUDACAO.matcher(Abridor.normalizar(ultimaFala).trim()).matches()) return "Oi, chefe. Em que posso ajudar?";
     JSONArray contents = new JSONArray();
     for (int i = 0; i < mensagens.length(); i++) {
       JSONObject m = mensagens.getJSONObject(i);
@@ -123,6 +132,10 @@ public class Agente {
     for (int etapa = 0; etapa <= MAX_ETAPAS; etapa++) {
       JSONObject conteudo;
       try {
+        conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS, modelo);
+      } catch (java.net.SocketTimeoutException lento) {
+        if (modelo.equals(RAPIDO)) throw lento;
+        modelo = RAPIDO;
         conteudo = chamar(c, chave, contents, exec != null, etapa == MAX_ETAPAS, modelo);
       } catch (Falha f) {
         if (f.codigo == 400 && semImagens(contents)) {
@@ -400,7 +413,8 @@ public class Agente {
       if (soResponder) corpo.put("toolConfig", new JSONObject().put("functionCallingConfig",
           new JSONObject().put("mode", "NONE")));
     }
-    JSONArray candidatos = enviar(modelo, chave, corpo).optJSONArray("candidates");
+    // conversa: se o Google travar, espera pouco e o modelo rápido assume (antes esperava 10 minutos)
+    JSONArray candidatos = enviar(modelo, chave, corpo, modelo.equals(FORTE) ? 45000 : 20000).optJSONArray("candidates");
     if (candidatos == null || candidatos.length() == 0) return null;
     return candidatos.getJSONObject(0).optJSONObject("content");
   }
@@ -507,12 +521,16 @@ public class Agente {
   }
 
   private static JSONObject enviar(String modelo, String chave, JSONObject corpo) throws Exception {
+    return enviar(modelo, chave, corpo, 600000); // sites grandes e a auto-evolução demoram
+  }
+
+  private static JSONObject enviar(String modelo, String chave, JSONObject corpo, int esperaMax) throws Exception {
     HttpURLConnection h = (HttpURLConnection) new URL(
         "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent").openConnection();
     h.setRequestMethod("POST");
     h.setDoOutput(true);
     h.setConnectTimeout(15000);
-    h.setReadTimeout(600000); // sites grandes e a auto-evolução demoram
+    h.setReadTimeout(esperaMax);
     h.setRequestProperty("x-goog-api-key", chave);
     h.setRequestProperty("content-type", "application/json");
     try (OutputStream os = h.getOutputStream()) {
