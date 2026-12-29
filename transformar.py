@@ -533,6 +533,9 @@ if ".Copiloto" not in m:
         <receiver
             android:name=".Operacao$Relogio"
             android:exported="false" />
+        <receiver
+            android:name=".Atualizador$Diario"
+            android:exported="false" />
     </application>""", 1)
     open(manifesto, "w", encoding="utf-8").write(m)
 print("Copiloto/rede/operação no manifesto:", m.count(".Copiloto"), m.count(".Rede$Vigia"), m.count(".Operacao$Relogio"), m.count("FOREGROUND_SERVICE_LOCATION"))
