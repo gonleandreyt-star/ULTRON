@@ -190,3 +190,31 @@ if 'package android:name="%s"' % outro not in m:
     m = m.replace("<queries>", '<queries>\n        <package android:name="%s" />' % outro, 1)
     gravar(mf, m)
 print("JARVIS enxerga o ULTRON:", m.count('package android:name="%s"' % outro))
+
+# ---------- 7. sem a janelinha do Google: o JARVIS nunca abre a tela de voz do Google ----------
+# A escuta continua pelo ouvido silencioso; se ele falhar, o app só avisa na tela.
+# (o "if (true)" evita o erro do Java de código depois de um return)
+ATIVIDADE = "app/src/main/java/com/jarvis/stark/MainActivity.java"
+if os.path.exists(ATIVIDADE):
+    s = ler(ATIVIDADE)
+    trocas = [
+        ("  private void ouvirComJanela() {\n",
+         '  private void ouvirComJanela() {\n'
+         '    if (true) {\n'
+         '      Escuta.retomar(this);\n'
+         '      tela.reator.estado(Reator.PARADO);\n'
+         '      setStatus("Não consegui ouvir. Toque e tente de novo.");\n'
+         '      return;\n'
+         '    }\n'),
+        ("  private void perguntarResposta(Intent it) {\n",
+         '  private void perguntarResposta(Intent it) {\n'
+         '    if (true) {\n'
+         '      setStatus("Responda pelo aviso da notificação.");\n'
+         '      return;\n'
+         '    }\n'),
+    ]
+    for antigo, novo in trocas:
+        assert s.count(antigo) == 1, "trecho não achado: " + antigo.strip()
+        s = s.replace(antigo, novo)
+    gravar(ATIVIDADE, s)
+    print("JARVIS: janela do Google desligada")
