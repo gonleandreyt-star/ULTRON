@@ -536,6 +536,9 @@ if ".Copiloto" not in m:
         <receiver
             android:name=".Atualizador$Diario"
             android:exported="false" />
+        <receiver
+            android:name=".Silencio$Fim"
+            android:exported="false" />
     </application>""", 1)
     open(manifesto, "w", encoding="utf-8").write(m)
 print("Copiloto/rede/operação no manifesto:", m.count(".Copiloto"), m.count(".Rede$Vigia"), m.count(".Operacao$Relogio"), m.count("FOREGROUND_SERVICE_LOCATION"))
@@ -546,6 +549,16 @@ if "CHANGE_WIFI_MULTICAST_STATE" not in m:
     m = m.replace("<application", '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />\n    <application', 1)
     open(manifesto, "w", encoding="utf-8").write(m)
 print("Multicast no manifesto:", m.count("CHANGE_WIFI_MULTICAST_STATE"))
+
+# ===== Silêncio por pessoa: a notificação dela não é falada (vem antes do modo prioridade) =====
+aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
+if os.path.exists(aviso):
+    a = open(aviso, encoding="utf-8").read()
+    alvo = "    // fica quieto no silencioso, no vibrar e durante ligações"
+    if "Silencio.silenciado" not in a and alvo in a:
+        a = a.replace(alvo, "    if (Silencio.silenciado(this, quem)) return; // silêncio por pessoa: não fala nem alerta\n" + alvo, 1)
+        open(aviso, "w", encoding="utf-8").write(a)
+    print("Silêncio nas notificações:", a.count("Silencio.silenciado"))
 
 # ===== Modo prioridade: só anuncia quem você escolheu (e fura o silencioso) =====
 aviso = "app/src/main/java/com/ultron/app/AvisoService.java"
