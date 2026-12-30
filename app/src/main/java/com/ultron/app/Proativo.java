@@ -254,6 +254,7 @@ public class Proativo extends BroadcastReceiver {
         Rotina.agendar(c);
         Rastreio.agendar(c);
         Rede.agendar(c);
+        Silencio.reagendar(c);
         Operacao.agendar(c);
         Atualizador.agendarDiario(c);
         // depois de reiniciar, o Android não deixa ligar o microfone sozinho: um toque resolve

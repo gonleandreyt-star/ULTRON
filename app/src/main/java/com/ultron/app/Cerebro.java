@@ -201,6 +201,8 @@ public class Cerebro {
     if (wifi != null) return wifi;
     String rastreio = Rastreio.comando(c, orig);
     if (rastreio != null) return rastreio;
+    String silencio = Silencio.comando(c, orig);
+    if (silencio != null) return silencio;
     String delivery = Delivery.comando(c, orig);
     if (delivery != null) return delivery;
     String prioridade = Prioridade.comando(c, orig);

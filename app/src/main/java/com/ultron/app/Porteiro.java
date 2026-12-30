@@ -99,7 +99,7 @@ public class Porteiro extends CallScreeningService {
       prefs(c).edit().putString("porteiro_ultimo", numero).apply();
       int vezes = contar(c, numero);
       String nacional = nacional(numero);
-      if (nacional.startsWith("0303") || bloqueado(c, numero)) {
+      if (nacional.startsWith("0303") || bloqueado(c, numero) || Silencio.silenciadoNumero(c, numero)) {
         boolean tele = nacional.startsWith("0303");
         r.setDisallowCall(true).setRejectCall(true).setSkipCallLog(false).setSkipNotification(true);
         respondToCall(d, r.build());
